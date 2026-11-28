@@ -170,6 +170,11 @@
 /* --- MOBILNI STILOVI (media query ostaje kao override za mobilnu estetiku) --- */
 
 @media (max-width: 1023px) {
+  .navbar .navbar__wrap {
+    width: 100%;
+    padding-inline: 0;
+  }
+
   .navbar__row {
     overflow-x: auto;
     gap: 8px;

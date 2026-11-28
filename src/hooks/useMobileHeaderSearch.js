@@ -6,6 +6,89 @@ const COLLAPSE_AFTER = 72;
 const SCROLL_DOWN = 16;
 const SCROLL_UP = 12;
 const COMPACT_LABEL_INSETS = 40; // Icon space and trailing padding.
+const BRAND_SETTLE_DELAY = 120;
+
+function trackBrandNavigation(sticky, nav) {
+  let progress = 0;
+  let settling = false;
+  let touching = false;
+  let settleTimer;
+
+  const clampProgress = (value) => Math.max(0, Math.min(1, value));
+
+  function render(next, animate) {
+    progress = next;
+    settling = animate;
+    sticky.style.setProperty('--header-brands-progress', next);
+    sticky.toggleAttribute('data-brands-settling', animate);
+    sticky.toggleAttribute('data-brands-hidden', next === 1);
+  }
+
+  function settle() {
+    window.clearTimeout(settleTimer);
+    if (progress > 0 && progress < 1) render(progress < 0.5 ? 0 : 1, true);
+  }
+
+  function scheduleSettle() {
+    window.clearTimeout(settleTimer);
+    if (!touching && progress > 0 && progress < 1) {
+      settleTimer = window.setTimeout(settle, BRAND_SETTLE_DELAY);
+    }
+  }
+
+  function onTouchStart() {
+    touching = true;
+    window.clearTimeout(settleTimer);
+  }
+
+  function onTouchEnd(event) {
+    touching = event.touches.length > 0;
+    scheduleSettle();
+  }
+
+  function update(depth, delta) {
+    if (depth <= EXPAND_NEAR_TOP) {
+      if (depth === 0 && (settling || progress > 0)) render(0, false);
+      else if (progress > 0) render(0, true);
+      window.clearTimeout(settleTimer);
+      return;
+    }
+    if (delta === 0) return;
+
+    const target = delta > 0 ? 1 : 0;
+    if (progress === target) return;
+
+    const distance = delta > 0 ? Math.min(delta, depth - EXPAND_NEAR_TOP) : delta;
+    const height = Math.max(1, nav.offsetHeight);
+    // A reversal during a transition picks up at the position on screen.
+    const transform = settling ? window.getComputedStyle(nav).transform : 'none';
+    const current = transform === 'none'
+      ? progress
+      : clampProgress(-new DOMMatrixReadOnly(transform).m42 / height);
+    const next = clampProgress(current + distance / height);
+    const crossedMidpoint = target === 1 ? next >= 0.5 : next <= 0.5;
+
+    if (crossedMidpoint) {
+      window.clearTimeout(settleTimer);
+      render(target, true);
+    } else {
+      render(next, false);
+      scheduleSettle();
+    }
+  }
+
+  function reset() {
+    window.clearTimeout(settleTimer);
+    progress = 0;
+    settling = false;
+    touching = false;
+    sticky.style.removeProperty('--header-brands-progress');
+    sticky.removeAttribute('data-brands-settling');
+    sticky.removeAttribute('data-brands-hidden');
+  }
+
+  return { update, reset, settle, onTouchStart, onTouchEnd };
+}
 
 export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gridRef, slotRef }) {
   useLayoutEffect(() => {
@@ -19,6 +102,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
     const compactLabel = grid.querySelector('.s2__mobile-compact-label');
     const media = window.matchMedia(MOBILE_HEADER);
     const scrollRoot = document.scrollingElement || document.documentElement;
+    const brands = trackBrandNavigation(sticky, surface.querySelector('.navbar'));
     let frame = null;
     let previousY = null;
     let travel = 0;
@@ -50,6 +134,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       const depth = Math.max(0, Math.min(y, -start.getBoundingClientRect().top));
       const delta = previousY === null ? 0 : y - previousY;
       previousY = y;
+      brands.update(depth, delta);
 
       const nearTop = depth <= EXPAND_NEAR_TOP;
       // If a fast return to the top exposes the spacer, restore the row immediately.
@@ -92,6 +177,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
 
     function onBreakpoint() {
       sticky.removeAttribute('data-search-collapsed');
+      brands.reset();
       onLayoutChange();
     }
 
@@ -99,6 +185,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       const nextLocked = scrollIsLocked();
       if (locked === nextLocked) return;
       locked = nextLocked;
+      if (locked) brands.settle();
       resetScroll();
     });
     lockObserver.observe(document.body, { attributes: true, attributeFilter: ['style'] });
@@ -114,6 +201,9 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
     if (media.addEventListener) media.addEventListener('change', onBreakpoint);
     else media.addListener(onBreakpoint);
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('touchstart', brands.onTouchStart, { passive: true });
+    window.addEventListener('touchend', brands.onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', brands.onTouchEnd, { passive: true });
     window.addEventListener('pageshow', resetScroll);
     window.addEventListener('popstate', resetScroll);
     if (!sizeObserver) window.addEventListener('resize', onLayoutChange);
@@ -125,12 +215,16 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       if (media.removeEventListener) media.removeEventListener('change', onBreakpoint);
       else media.removeListener(onBreakpoint);
       window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('touchstart', brands.onTouchStart);
+      window.removeEventListener('touchend', brands.onTouchEnd);
+      window.removeEventListener('touchcancel', brands.onTouchEnd);
       window.removeEventListener('pageshow', resetScroll);
       window.removeEventListener('popstate', resetScroll);
       window.removeEventListener('resize', onLayoutChange);
       sticky.removeAttribute('data-search-collapsed');
       sticky.removeAttribute('data-search-compact-label');
       sticky.removeAttribute('data-search-instant');
+      brands.reset();
     };
   }, [enabled, startRef, stickyRef, gridRef, slotRef]);
 }
