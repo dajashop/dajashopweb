@@ -320,7 +320,7 @@
     /* Narrow the search pill before it reaches the logo and actions. */
     --header-search-shape: calc(var(--header-collapse) * (2 - var(--header-collapse)));
     --header-search-lift: calc(var(--header-collapse) * var(--header-collapse));
-    --header-search-row-visible: calc(var(--header-search-row-size) * (1 - var(--header-search-lift)));
+    --header-search-offset: calc(-1 * var(--header-search-row-size) * var(--header-search-lift));
     display: block;
     position: sticky;
     top: 0;
@@ -334,6 +334,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     position: relative;
+    clip-path: inset(0 -48px -48px);
     border: 0;
     border-bottom-left-radius: var(--header-bottom-radius);
     border-bottom-right-radius: var(--header-bottom-radius);
@@ -346,11 +347,13 @@
 
   /* Paint the top row independently so the brand bar can slide behind it. */
   .header-sticky[data-mobile-search] > .header::before {
-    --header-corner: calc(var(--header-bottom-radius) * clamp(0, 5 * var(--header-nav-collapse) - 4, 1));
     content: "";
     grid-area: 1 / 1;
     z-index: 1;
-    border-radius: 0 0 var(--header-corner) var(--header-corner);
+    border-radius: 0 0 var(--header-bottom-radius) var(--header-bottom-radius);
+    transform: translateY(var(--header-search-offset));
+    will-change: transform;
+    pointer-events: auto;
     background: var(--color-surface, #f5f5f7);
   }
 
@@ -360,9 +363,11 @@
 
   .header-sticky[data-mobile-search] .header > .navbar {
     grid-area: 2 / 1;
-    box-shadow: var(--shadow-1, 0 8px 30px rgba(0, 0, 0, .06));
+    box-shadow: 0 calc(-1 * var(--header-bottom-radius)) 0 var(--color-surface, #f5f5f7),
+      var(--shadow-1, 0 8px 30px rgba(0, 0, 0, .06));
     pointer-events: auto;
-    transform: translateY(calc(-100% * var(--header-nav-collapse)));
+    transform: translateY(calc(var(--header-search-offset) - 100% * var(--header-nav-collapse)));
+    will-change: transform, opacity;
     opacity: calc(1 - var(--header-nav-collapse) * var(--header-nav-collapse));
   }
 
@@ -376,18 +381,11 @@
     pointer-events: none;
   }
 
-  /* Preserve the header's footprint while its visible bottom moves. */
-  .header-sticky[data-mobile-search]::after {
-    content: "";
-    display: block;
-    height: calc(var(--header-search-row-size) - var(--header-search-row-visible));
-  }
-
   .header-sticky[data-mobile-search] .header__grid {
     grid-area: 1 / 1;
     position: relative;
     z-index: 2;
-    pointer-events: auto;
+    pointer-events: none;
     width: calc(100% - clamp(16px, 4vw, 32px));
     grid-template-columns: minmax(0, clamp(68px, 19vw, 88px)) minmax(var(--header-search-target-size), 1fr) auto;
     grid-template-areas:
@@ -398,6 +396,7 @@
   }
 
   .header-sticky[data-mobile-search] .header__brand {
+    pointer-events: auto;
     justify-self: start;
     z-index: 3;
     max-width: 100%;
@@ -410,10 +409,11 @@
   }
 
   .header-sticky[data-mobile-search] .header__search {
-    height: var(--header-search-row-visible);
+    height: var(--header-search-row-size);
   }
 
   .header-sticky[data-mobile-search] .header__actions {
+    pointer-events: auto;
     gap: clamp(2px, calc(4vw - 12px), 8px);
     z-index: 3;
   }

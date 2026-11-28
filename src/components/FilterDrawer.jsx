@@ -64,7 +64,10 @@ function useHeaderOffset(active) {
 
     const setVar = () => {
       const h = findHeader();
-      const px = Math.max(0, Math.round(h?.getBoundingClientRect().bottom ?? 0));
+      const mobileNav = window.matchMedia('(max-width: 768px)').matches
+        && h?.parentElement?.hasAttribute('data-mobile-search') ? h.querySelector('.navbar') : null;
+      const edge = mobileNav || h;
+      const px = Math.max(0, Math.round(edge?.getBoundingClientRect().bottom ?? 0));
       root.style.setProperty('--header-h', px + 'px');
     };
 

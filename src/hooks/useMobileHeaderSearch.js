@@ -2,13 +2,11 @@ import { useLayoutEffect } from 'react';
 
 const MOBILE_HEADER = '(max-width: 768px)';
 const TOP_DEPTH = 24;
-const SCROLL_DISTANCE = 176;
+const SCROLL_DISTANCE = 192;
 const SETTLE_DELAY = 140;
-const SETTLE_DURATION = 300;
 const REVERSE_DISTANCE = 4;
-const COMPACT_LABEL_INSETS = 40; // Icon space and trailing padding.
-
-const clampProgress = (value) => Math.max(0, Math.min(1, value));
+const COMPACT_LABEL_INSETS = 40;
+const clampProgress = value => Math.max(0, Math.min(1, value));
 
 export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gridRef, slotRef }) {
   useLayoutEffect(() => {
@@ -17,10 +15,9 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
     const start = startRef.current;
     const sticky = stickyRef.current;
     const grid = gridRef.current;
-    const surface = grid.parentElement;
     const slot = slotRef.current;
     const searchRow = grid.querySelector('.header__search');
-    const nav = surface.querySelector('.navbar');
+    const nav = sticky.querySelector('.navbar');
     const compactLabel = grid.querySelector('.s2__mobile-compact-label');
     const media = window.matchMedia(MOBILE_HEADER);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -29,139 +26,174 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       || document.documentElement.classList.contains('mobile-search-open');
 
     let locked = scrollIsLocked();
-    let frame = null;
-    let scrollPending = false;
-    let previousDepth = null;
-    let progress = 0;
-    let renderedProgress = 0;
+    let maxY = 0;
+    let startY = 0;
+    let collapsibleHeight = 1;
+    let previousY = null;
     let maxProgress = 1;
-    let motion = null;
+    let goal = 0;
+    let position = 0;
+    let velocity = 0;
+    let rendered = 0;
+    let snapping = false;
     let reversal = 0;
     let touching = false;
     let settleTimer;
+    let frame = null;
+    let lastTime = null;
+    let scrollPending = false;
     let labelWidth = 0;
 
-    function measureSlot() {
-      if (!media.matches) return;
-      const gridBounds = grid.getBoundingClientRect();
-      const slotBounds = slot.getBoundingClientRect();
-      labelWidth = compactLabel.getBoundingClientRect().width || labelWidth;
-      grid.style.setProperty('--header-search-compact-x', `${slotBounds.left - gridBounds.left}px`);
-      grid.style.setProperty('--header-search-compact-y', `${slotBounds.top - gridBounds.top}px`);
-      grid.style.setProperty('--header-search-compact-width', `${slotBounds.width}px`);
+    const scrollY = () => Math.max(0, Math.min(window.scrollY, maxY));
+
+    function requestFrame() {
+      if (media.matches && !locked && frame === null) frame = window.requestAnimationFrame(update);
+    }
+
+    function onScroll() {
+      scrollPending = true;
+      requestFrame();
+    }
+
+    function measurePage() {
+      if (!media.matches || locked) return;
+      maxY = Math.max(0, scrollRoot.scrollHeight - scrollRoot.clientHeight);
+      startY = start.getBoundingClientRect().top + window.scrollY;
+      onScroll();
+    }
+
+    function measureHeader() {
+      if (!media.matches || locked) return;
+      const bounds = grid.getBoundingClientRect();
+      const compact = slot.getBoundingClientRect();
+      if (!bounds.width || !compact.width) return;
+      const widthLoss = Math.max(0, bounds.width - compact.width);
+      collapsibleHeight = Math.max(1, nav.offsetHeight + searchRow.offsetHeight);
+      labelWidth = compactLabel.offsetWidth || labelWidth;
+      grid.style.setProperty('--header-search-compact-x', `${compact.left - bounds.left}px`);
+      grid.style.setProperty('--header-search-compact-y', `${compact.top - bounds.top}px`);
+      grid.style.setProperty('--header-search-compact-width', `${compact.width}px`);
+      grid.style.setProperty('--header-search-width-loss', `${widthLoss}px`);
+      grid.style.setProperty('--header-search-shrink', widthLoss / Math.max(1, bounds.width));
       sticky.toggleAttribute('data-search-compact-label', labelWidth > 0
-        && slotBounds.width >= labelWidth + COMPACT_LABEL_INSETS);
+        && compact.width >= labelWidth + COMPACT_LABEL_INSETS);
+      onScroll();
     }
 
-    function paint(next) {
-      progress = Math.min(maxProgress, clampProgress(next));
-      const visible = reducedMotion.matches ? Number(maxProgress === 1 && progress >= 0.5) : progress;
-      if (visible === renderedProgress) return;
-      renderedProgress = visible;
+    function paint() {
+      const visible = reducedMotion.matches ? Number(maxProgress === 1 && position >= .5) : position;
+      if (visible === rendered) return;
       sticky.style.setProperty('--header-collapse', visible);
-      sticky.toggleAttribute('data-header-collapsed', visible === 1);
+      if (visible === 1 || rendered === 1) sticky.toggleAttribute('data-header-collapsed', visible === 1);
+      rendered = visible;
     }
 
-    function queueFrame() {
-      if (frame === null) frame = window.requestAnimationFrame(update);
-    }
-
-    function animateTo(target) {
+    function snap(target) {
       window.clearTimeout(settleTimer);
+      goal = target;
+      snapping = true;
       reversal = 0;
-      if (reducedMotion.matches || progress === target) {
-        motion = null;
-        paint(target);
-        return;
-      }
-      motion = { from: progress, target, start: null };
-      queueFrame();
+      if (position !== goal) requestFrame();
     }
 
-    function scheduleSettle() {
+    function settleWhenIdle() {
       window.clearTimeout(settleTimer);
-      if (!locked && !touching && !motion && progress > 0 && progress < 1) {
-        settleTimer = window.setTimeout(() => {
-          animateTo(progress >= 0.5 && maxProgress === 1 ? 1 : 0);
-        }, SETTLE_DELAY);
+      if (!touching && !locked && !snapping && goal > 0 && goal < 1) {
+        settleTimer = window.setTimeout(() => snap(goal >= .5 && maxProgress === 1 ? 1 : 0), SETTLE_DELAY);
       }
     }
 
     function readScroll() {
-      // Ignore Safari's bounce beyond the document's scroll range.
-      const maxY = Math.max(0, scrollRoot.scrollHeight - scrollRoot.clientHeight);
-      const y = Math.max(0, Math.min(window.scrollY, maxY));
-      const depth = Math.max(0, Math.min(y, -start.getBoundingClientRect().top));
-      const travel = Math.max(0, depth - TOP_DEPTH);
-      let delta = previousDepth === null ? 0 : travel - Math.max(0, previousDepth - TOP_DEPTH);
-      previousDepth = depth;
-
-      // Near the top, keep the animated header covering its reserved space.
-      const collapsibleHeight = nav.offsetHeight + searchRow.offsetHeight
-        + sticky.offsetHeight - surface.offsetHeight;
-      maxProgress = clampProgress(depth / Math.max(1, collapsibleHeight));
+      const y = scrollY();
+      const depth = Math.max(0, y - startY);
+      const travelFrom = previousY ?? y;
+      let delta = Math.max(0, depth - TOP_DEPTH) - Math.max(0, travelFrom - startY - TOP_DEPTH);
+      previousY = y;
+      maxProgress = clampProgress(depth / collapsibleHeight);
       if (depth <= TOP_DEPTH) {
-        paint(progress);
-        if (motion?.target !== 0) animateTo(0);
+        goal = 0;
+        snapping = true;
+        reversal = 0;
+        window.clearTimeout(settleTimer);
         return;
       }
-      if (!delta) {
-        paint(progress);
-        return;
-      }
-
+      if (!delta) return;
       const target = delta > 0 ? 1 : 0;
-      if (motion) {
-        if (motion.target === target) {
+      if (snapping) {
+        if (goal === target) {
           reversal = 0;
           return;
         }
         reversal += delta;
         if (Math.abs(reversal) < REVERSE_DISTANCE) return;
         delta = reversal;
-        motion = null;
+        reversal = 0;
+        goal = position;
+        snapping = false;
       }
-      reversal = 0;
-
-      const next = Math.min(maxProgress, clampProgress(progress + delta / SCROLL_DISTANCE));
-      const crossed = target === 1 ? next >= 0.5 && maxProgress === 1 : next <= 0.5;
-      if (crossed) animateTo(target);
+      const next = Math.min(maxProgress, clampProgress(goal + delta / SCROLL_DISTANCE));
+      if (target === 1 ? next >= .5 && maxProgress === 1 : next <= .5) snap(target);
       else {
-        paint(next);
-        scheduleSettle();
+        goal = next;
+        settleWhenIdle();
       }
     }
 
     function update(now) {
       frame = null;
-      if (!media.matches || locked || scrollIsLocked()) return;
+      if (!media.matches || locked) return;
       if (scrollPending) {
         scrollPending = false;
         readScroll();
       }
-      if (!motion) return;
-      motion.start ??= now;
-      const time = clampProgress((now - motion.start) / SETTLE_DURATION);
-      const eased = 1 - (1 - time) ** 3;
-      if (time === 1) {
-        paint(motion.target);
-        motion = null;
-        scheduleSettle();
-      } else {
-        paint(motion.from + (motion.target - motion.from) * eased);
-        queueFrame();
+      const target = Math.min(goal, maxProgress);
+      // Follow coalesced scroll samples continuously. A late frame must not finish the gesture in one jump.
+      const dt = Math.min(0.025, (now - (lastTime ?? now - 1000 / 60)) / 1000);
+      const rate = snapping ? 17 : 36;
+      const error = position - target;
+      if (velocity * error > 0) velocity = 0;
+      const spring = velocity + rate * error;
+      const decay = Math.exp(-rate * dt);
+      const next = target + (error + spring * dt) * decay;
+      velocity = (velocity - rate * spring * dt) * decay;
+      position = Math.min(maxProgress, clampProgress(next));
+      if (reducedMotion.matches || (Math.abs(position - target) < .0008 && Math.abs(velocity) < .015)) {
+        position = target;
+        velocity = 0;
+        lastTime = null;
+        snapping = false;
+        paint();
+        return;
       }
+      paint();
+      lastTime = now;
+      requestFrame();
     }
 
-    function onScroll() {
-      if (!media.matches || locked) return;
-      scrollPending = true;
-      queueFrame();
+    function stop() {
+      window.clearTimeout(settleTimer);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      lastTime = null;
+      scrollPending = false;
+      velocity = 0;
+      reversal = 0;
+      snapping = false;
     }
 
-    function resetScroll() {
-      previousDepth = null;
-      onScroll();
+    function rebaseScroll() {
+      measurePage();
+      previousY = scrollY();
+      measureHeader();
+    }
+
+    function onBreakpoint() {
+      stop();
+      goal = position = 0;
+      touching = false;
+      maxProgress = 1;
+      paint();
+      rebaseScroll();
     }
 
     function onTouchStart() {
@@ -171,34 +203,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
 
     function onTouchEnd(event) {
       touching = event.touches.length > 0;
-      scheduleSettle();
-    }
-
-    function onLayoutChange() {
-      measureSlot();
-      resetScroll();
-    }
-
-    function stopMotion() {
-      window.clearTimeout(settleTimer);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      frame = null;
-      scrollPending = false;
-      motion = null;
-      reversal = 0;
-    }
-
-    function onBreakpoint() {
-      stopMotion();
-      maxProgress = 1;
-      touching = false;
-      paint(0);
-      onLayoutChange();
-    }
-
-    function onMotionPreference() {
-      if (reducedMotion.matches && motion) animateTo(motion.target);
-      else paint(progress);
+      settleWhenIdle();
     }
 
     const lockObserver = new MutationObserver(() => {
@@ -206,48 +211,52 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       if (locked === nextLocked) return;
       locked = nextLocked;
       if (locked) {
+        stop();
         touching = false;
-        stopMotion();
+        goal = position;
       } else {
-        resetScroll();
-        scheduleSettle();
+        rebaseScroll();
+        settleWhenIdle();
       }
     });
     lockObserver.observe(document.body, { attributes: true, attributeFilter: ['style'] });
     lockObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
-    const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(onLayoutChange) : null;
-    sizeObserver?.observe(start);
-    sizeObserver?.observe(slot);
-    sizeObserver?.observe(compactLabel);
-    sizeObserver?.observe(nav);
-    onLayoutChange();
+    const headerSize = typeof ResizeObserver === 'function' ? new ResizeObserver(measureHeader) : null;
+    for (const element of [grid, slot, compactLabel, nav]) headerSize?.observe(element);
+    const pageSize = typeof ResizeObserver === 'function' ? new ResizeObserver(measurePage) : null;
+    pageSize?.observe(sticky.parentElement);
+    pageSize?.observe(scrollRoot);
+    rebaseScroll();
 
     if (media.addEventListener) media.addEventListener('change', onBreakpoint);
     else media.addListener(onBreakpoint);
-    reducedMotion.addEventListener?.('change', onMotionPreference);
+    reducedMotion.addEventListener?.('change', requestFrame);
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
     window.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    window.addEventListener('pageshow', resetScroll);
-    window.addEventListener('popstate', resetScroll);
-    if (!sizeObserver) window.addEventListener('resize', onLayoutChange);
+    window.addEventListener('pageshow', rebaseScroll);
+    window.addEventListener('popstate', rebaseScroll);
+    window.addEventListener('resize', measurePage);
+    if (!headerSize) window.addEventListener('resize', measureHeader);
 
     return () => {
-      stopMotion();
+      stop();
       lockObserver.disconnect();
-      sizeObserver?.disconnect();
+      headerSize?.disconnect();
+      pageSize?.disconnect();
       if (media.removeEventListener) media.removeEventListener('change', onBreakpoint);
       else media.removeListener(onBreakpoint);
-      reducedMotion.removeEventListener?.('change', onMotionPreference);
+      reducedMotion.removeEventListener?.('change', requestFrame);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', onTouchEnd);
-      window.removeEventListener('pageshow', resetScroll);
-      window.removeEventListener('popstate', resetScroll);
-      window.removeEventListener('resize', onLayoutChange);
+      window.removeEventListener('pageshow', rebaseScroll);
+      window.removeEventListener('popstate', rebaseScroll);
+      window.removeEventListener('resize', measurePage);
+      window.removeEventListener('resize', measureHeader);
       sticky.style.removeProperty('--header-collapse');
       sticky.removeAttribute('data-header-collapsed');
       sticky.removeAttribute('data-search-compact-label');

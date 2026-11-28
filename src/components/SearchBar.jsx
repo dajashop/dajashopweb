@@ -162,11 +162,17 @@ export default function SearchBar() {
     </div>
     <button ref={mobileTrigger} type="button" className="s2__mobile-trigger" hidden={open}
       onClick={show} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id + '-panel' : undefined}
-      aria-label={translateText('Pretraži modele, brendove i kolekcije')}>
-      <Search className="s2__mobile-icon" size={22} aria-hidden="true" />
-      <span className={`s2__mobile-label${hasValue ? '' : ' s2__mobile-placeholder'}`}>{q || translateText('Pretraži modele, brendove…')}</span>
-      <span className="s2__mobile-compact-label s2__mobile-placeholder" aria-hidden="true">{translateText('Pretraži')}</span>
-    </button>
+      aria-label={translateText('Pretraži modele, brendove i kolekcije')} />
+    <span className="s2__mobile-art" aria-hidden="true">
+      <span className="s2__mobile-content">
+        <span className="s2__mobile-surface" />
+        <Search className="s2__mobile-icon" size={22} />
+        <span className={`s2__mobile-label${hasValue ? '' : ' s2__mobile-placeholder'}`}>
+          <span>{q || translateText('Pretraži modele, brendove…')}</span>
+        </span>
+        <span className="s2__mobile-compact-label s2__mobile-placeholder">{translateText('Pretraži')}</span>
+      </span>
+    </span>
     {translateText(open && createPortal(<div ref={panel} id={`${id}-panel`} style={position} className={`live-search ${mobile ? 'live-search--mobile' : 'live-search--desktop'}`} data-lenis-prevent
       role={mobile ? 'dialog' : undefined} aria-modal={mobile ? 'true' : undefined} aria-label={translateText("Pretraga kataloga")} onKeyDown={mobile ? onKeyDown : undefined}>
       <div className="live-search__viewport">
