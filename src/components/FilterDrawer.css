@@ -1,5 +1,6 @@
 .catalog-page {
   --fd-height: 48px;
+  --fd-radius: 12px;
   --fd-bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px));
 }
 
@@ -10,13 +11,12 @@
   box-sizing: border-box;
   height: var(--fd-height);
   padding: 0 14px;
-  border-radius: 12px;
+  border-radius: var(--fd-radius);
   border: 1px solid var(--color-border, #e5e7eb);
   background: var(--color-surface, #f5f5f7);
   color: var(--color-text, #111);
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
 }
 .fd-trigger-content {
   display: inline-flex;
@@ -30,7 +30,7 @@
 }
 .fd-trigger:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 .fd-trigger:hover {
   background: color-mix(
@@ -188,10 +188,9 @@
 
 .fd-fab {
   pointer-events: auto;
-  transform-origin: right center;
 }
 @media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
-  .fd-fab, .fd-fab .fd-trigger-content { will-change: transform; }
+  .catalog-filter-dock[data-floating], .fd-fab, .fd-fab .fd-trigger-content { will-change: transform; }
 }
 .fd-floating-anchor {
   position: fixed;

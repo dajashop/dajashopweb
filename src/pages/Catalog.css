@@ -13,12 +13,7 @@
 
 /* MOBILNI TRIGGER (dugme za FilterDrawer) */
 .catalog-mobile-trigger {
-  position: static;
-  z-index: 1;
-  display: none; /* sakrij na desktopu */
-  background: var(--color-bg, #fff);
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
-  padding: 8px 12px;
+  display: none;
 }
 .catalog-mobile-trigger > .fd-trigger,
 .catalog-filter-dock > .fd-trigger {
@@ -219,7 +214,7 @@
 /* RESPONSIVE: mobilni koristi FilterDrawer; sidebar se gasi */
 @media (max-width: 1023px) {
   .catalog-mobile-trigger {
-    display: block;
+    display: flex;
   }
   .catalog-filter-end {
     display: block;
@@ -230,9 +225,26 @@
     bottom: var(--fd-bottom);
     z-index: 20;
     height: var(--fd-height);
+    border-radius: var(--fd-radius);
+    overflow: hidden;
+    overflow: clip;
     pointer-events: none;
   }
   .catalog-filter-dock[data-floating] { position: sticky; }
+  /* Complete the trailing edge while the button slides through the rounded clip. */
+  .catalog-filter-dock[data-floating]::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: var(--fd-radius);
+    border: 1px solid var(--color-border, #e5e7eb);
+    border-left: 0;
+    border-radius: 0 var(--fd-radius) var(--fd-radius) 0;
+    pointer-events: none;
+  }
+  .catalog-filter-dock[data-floating]:has(> :focus-visible)::after {
+    box-shadow: inset -2px 0 currentColor;
+  }
   .catalog-layout {
     grid-template-columns: 1fr;
     gap: 12px;

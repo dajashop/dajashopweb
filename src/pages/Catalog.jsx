@@ -408,17 +408,13 @@ export default function Catalog({ department = 'satovi', seo }) {
         ]}
       />
 
-      <div className="catalog-mobile-trigger lg:hidden mb-4">
-        <FilterDrawer endSlot={filterEndSlot} endMarker={filterEndMarker} scrollKey={scrollKey} department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
-      </div>
-
       <div className="catalog-layout lg:grid lg:grid-cols-[260px_1fr] lg:gap-8 items-start">
         <aside className="sidebar-filters hidden lg:block sticky top-24">
           <Filters department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
         </aside>
 
         <main className="catalog-main min-w-0">
-          <div className="mb-6">
+          <div className="mb-3 lg:mb-6">
             <div className="flex justify-between items-center mb-4 gap-4 flex-wrap">
               <Breadcrumbs
                 trail={[
@@ -493,6 +489,9 @@ export default function Catalog({ department = 'satovi', seo }) {
                   <span className="catalog__sort-chevron" aria-hidden="true">▾</span>
                 </div>
               </div>
+            </div>
+            <div className="catalog-mobile-trigger">
+              <FilterDrawer endSlot={filterEndSlot} endMarker={filterEndMarker} scrollKey={scrollKey} department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
             </div>
           </div>
 
