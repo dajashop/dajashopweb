@@ -5,9 +5,15 @@ import App from '../App.jsx';
 import AppProviders from '../AppProviders.jsx';
 import { normalizeProduct } from '../services/dajaPlatform.js';
 import { pathLanguage } from '../localization/paths.js';
+import { packCatalogPageData } from './catalogWireData.js';
+import { publicPageName } from '../routing/publicPages.js';
+import serverRoutePages from './serverRoutePages.js';
+
+/* global __DAJA_PUBLIC_PAGE_ASSETS__ */
 
 export function renderPage(location, snapshot, siteUrl) {
-  const language = pathLanguage(typeof location === 'string' ? location.split(/[?#]/)[0] : location.pathname);
+  const pathname = typeof location === 'string' ? location.split(/[?#]/)[0] : location.pathname;
+  const language = pathLanguage(pathname);
   const data = {
     ...snapshot, siteUrl, language,
     catalogPage: snapshot.catalogPage ? { ...snapshot.catalogPage, items: snapshot.catalogPage.items.map(normalizeProduct) } : null,
@@ -26,7 +32,7 @@ export function renderPage(location, snapshot, siteUrl) {
       <head />
       <body>
         <React.StrictMode><StaticRouter basename={language === 'en' ? '/en' : '/'} location={location}>
-          <AppProviders pageData={data} language={language}><App /></AppProviders>
+          <AppProviders pageData={data} language={language}><App routePages={serverRoutePages} /></AppProviders>
         </StaticRouter></React.StrictMode>
       </body>
     </html>,
@@ -36,12 +42,13 @@ export function renderPage(location, snapshot, siteUrl) {
   if (head === undefined || body === undefined) {
     throw new Error('SSR did not render a complete HTML document.');
   }
-  return { body, head, data };
+  return { body, head, data, pageName: snapshot.errorStatus ? undefined : publicPageName(pathname) };
 }
 
 export function renderDocument(template, rendered) {
-  const serialized = JSON.stringify(rendered.data)
+  const serialized = JSON.stringify(packCatalogPageData(rendered.data))
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const routeAssets = typeof __DAJA_PUBLIC_PAGE_ASSETS__ === 'undefined' ? undefined : __DAJA_PUBLIC_PAGE_ASSETS__[rendered.pageName];
   // Keep favicon, viewport, built CSS/module links and CSP in the template
   // head; replace its default SEO tags with React's page-specific metadata.
   return template
@@ -51,6 +58,12 @@ export function renderDocument(template, rendered) {
       .replace(/<meta\b[^>]*(?:name=["'](?:description|keywords|robots|twitter:[^"']+)["']|property=["']og:[^"']+["'])[^>]*>/gi, '')
       .replace(/<link\b[^>]*rel=["']canonical["'][^>]*>/gi, '')
       .replace(/<link\b[^>]*rel=["']alternate["'][^>]*>/gi, '')
-      .replace(/<\/head>/i, () => `${rendered.head}</head>`))
+      .replace(/<\/head>/i, () => {
+        const styles = (routeAssets?.css ?? []).filter(file => !templateHead.includes(`href="/${file}"`))
+          .map(file => `<link rel="stylesheet" crossorigin href="/${file}">`).join('');
+        const scripts = (routeAssets?.js ?? []).filter(file => !templateHead.includes(`href="/${file}"`) && !templateHead.includes(`src="/${file}"`))
+          .map(file => `<link rel="modulepreload" crossorigin href="/${file}">`).join('');
+        return `${styles}${scripts}${rendered.head}</head>`;
+      }))
     .replace('<div id="root"></div>', () => `<div id="root">${rendered.body}</div><script id="daja-page-data" type="application/json">${serialized}</script>`);
 }

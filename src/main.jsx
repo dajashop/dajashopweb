@@ -2,25 +2,36 @@ import React from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
+import { preloadPublicPage } from './router.jsx';
 import './styles/base.css';
 import AppProviders from './AppProviders.jsx';
 import { recoverChunkLoad } from './utils/chunkRecovery.js';
 import { pathLanguage } from './localization/paths.js';
+import { unpackCatalogPageData } from './ssr/catalogWireData.js';
 
 window.addEventListener('vite:preloadError', event => {
   if (recoverChunkLoad(event.payload)) event.preventDefault();
 });
 
-const root = document.getElementById('root');
-const dataElement = document.getElementById('daja-page-data');
-const pageData = dataElement ? JSON.parse(dataElement.textContent) : null;
-const language = pathLanguage(window.location.pathname);
-const app = (
-  <React.StrictMode>
-    <BrowserRouter basename={language === 'en' ? '/en' : '/'}>
-      <AppProviders pageData={pageData} language={language}><App /></AppProviders>
-    </BrowserRouter>
-  </React.StrictMode>
-);
-if (pageData && root.hasChildNodes()) hydrateRoot(root, app);
-else createRoot(root).render(app);
+async function start() {
+  const root = document.getElementById('root');
+  const dataElement = document.getElementById('daja-page-data');
+  const pageData = dataElement ? unpackCatalogPageData(JSON.parse(dataElement.textContent)) : null;
+  const pathname = window.location.pathname;
+  const language = pathLanguage(pathname);
+  const hydrate = Boolean(pageData && root.hasChildNodes());
+  const routePages = hydrate && !pageData.errorStatus ? await preloadPublicPage(pathname) : undefined;
+  const app = (
+    <React.StrictMode>
+      <BrowserRouter basename={language === 'en' ? '/en' : '/'}>
+        <AppProviders pageData={pageData} language={language}><App routePages={routePages} /></AppProviders>
+      </BrowserRouter>
+    </React.StrictMode>
+  );
+  if (hydrate) hydrateRoot(root, app);
+  else createRoot(root).render(app);
+}
+
+void start().catch(error => {
+  if (!recoverChunkLoad(error)) throw error;
+});

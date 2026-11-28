@@ -15,7 +15,7 @@ import PageStatus from './pages/PageStatus.jsx';
 import { usePageData } from './ssr/PageData.jsx';
 const BackgroundImageStatus = lazy(() => import('./pages/Admin/components/BackgroundImageStatus.jsx'));
 
-export default function App() {
+export default function App({ routePages }) {
   const { user, staffReady } = useAuth();
   const { pathname, state } = useLocation();
   const previousPath = useRef(pathname);
@@ -68,7 +68,7 @@ export default function App() {
         style={isFullBleedPage ? undefined : { padding: '20px 0 48px' }}
       >
         <AuthModal />
-        {pageStatus ? <PageStatus status={pageStatus} /> : <AppRoutes />}
+        {pageStatus ? <PageStatus status={pageStatus} /> : <AppRoutes routePages={routePages} />}
       </main>
       {pathname === '/checkout' ? <CheckoutFooter /> : <Footer />}
       <PageScrollbar />

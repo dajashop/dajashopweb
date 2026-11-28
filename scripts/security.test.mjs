@@ -1,6 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { get as httpGet } from 'node:http';
+import { packCatalogPageData, unpackCatalogPageData } from '../src/ssr/catalogWireData.js';
+import { edgeCatalogRoute } from '../src/ssr/catalogCache.js';
 import { resolve } from 'node:path';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import cdn from '../src/workers/r2-image-worker.js';
@@ -112,6 +116,7 @@ let edge;
 before(async () => {
 edge = new Miniflare(convertV4MiniflareOptions({
   modules: true, scriptPath: resolve('dist/_worker.js'), compatibilityDate: '2026-04-12',
+  bindings: { EDGE_SHARED_SECRET: 'synthetic-test-binding-for-local-worker-only' },
   serviceBindings: { ASSETS: async request => {
     const path = new URL(request.url).pathname;
     return new Response(path === '/assets/existing.js' ? 'export default 1' : template, {
@@ -151,16 +156,82 @@ test('SSR nonces match script tags, differ between responses, and never enter sh
     assert.doesNotMatch(scriptPolicy, /'unsafe-inline'/);
     const html = await r.text();
     for (const tag of html.match(/<script\b[^>]*>/g) || []) assert.ok(tag.includes(`nonce="${nonce}"`), tag);
-    assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    assert.equal(r.headers.get('Cache-Control'), 'no-store, no-transform');
     assert.equal(r.headers.get('X-Frame-Options'), 'DENY');
     assert.equal(r.headers.get('Strict-Transport-Security'), 'max-age=2592000');
     if (path.includes('token=')) assert.equal(r.headers.get('Referrer-Policy'), 'no-referrer');
   }
 });
 
-test('SSR rejects writes before static fallback, OAuth forwarding or sitemap fetch', async () => {
-  for (const path of ['/assets/existing.js', '/sitemap.xml', '/api/v1/customer-auth/oauth/google/callback']) {
+test('SSR rejects writes to read-only paths and the browser gateway rejects cross-origin OAuth writes', async () => {
+  for (const path of ['/assets/existing.js', '/sitemap.xml']) {
     const r = await edge.dispatchFetch(`https://dajashop.rs${path}`, { method: 'POST', body: 'x' });
     assert.equal(r.status, 405, path);
+  }
+  const oauth = await edge.dispatchFetch('https://dajashop.rs/api/v1/customer-auth/oauth/google/callback', {
+    method: 'POST', body: 'x', headers: { Origin: 'https://unrelated.example' }
+  });
+  assert.equal(oauth.status, 403);
+});
+
+
+test('public HTML streams gzip after CSP while identity and private pages keep their own response policy', async () => {
+  const location = 'https://dajashop.rs/faq';
+  const endpoint = new URL('/faq', await edge.ready);
+  // dispatchFetch normalizes encoding. Use the listener to verify the wire bytes.
+  const r = await new Promise((resolve, reject) => {
+    httpGet(endpoint, { headers: { 'Accept-Encoding': 'gzip' } }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => resolve({ headers: response.headers, status: response.statusCode, bytes: Buffer.concat(chunks) }));
+    }).on('error', reject);
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-encoding'], 'gzip');
+  assert.match(r.headers.vary, /Accept-Encoding/i);
+  assert.equal(r.headers['cache-control'], 'no-store, no-transform');
+  const html = gunzipSync(r.bytes).toString();
+  const nonce = r.headers['content-security-policy'].match(/'nonce-([^']+)'/)?.[1];
+  assert.ok(nonce);
+  assert.match(html, /<link rel="modulepreload"[^>]+href="\/assets\/FAQ-/);
+  for (const tag of html.match(/<script\b[^>]*>/g) || []) assert.ok(tag.includes('nonce="' + nonce + '"'), tag);
+
+  const identity = await edge.dispatchFetch(location, { headers: { 'Accept-Encoding': 'gzip;q=0, *;q=1' } });
+  assert.equal(identity.headers.get('Content-Encoding'), null);
+  assert.match(await identity.text(), /FAQ|Najčešća/i);
+  const privatePage = await edge.dispatchFetch('https://dajashop.rs/account', { headers: { 'Accept-Encoding': 'gzip' } });
+  assert.equal(privatePage.headers.get('Content-Encoding'), null);
+  await privatePage.arrayBuffer();
+});
+
+test('catalog filter wire data round trips IDs, labels, ranges, counts and metadata', () => {
+  const casio = { id: 'casio', label: 'Casio', color: '', image: '', visible: true,
+    conditions: [{ source: 'brand', values: ['CASIO'] }] };
+  const other = { ...casio, id: 'qq', label: 'Q&Q', color: '#000', visible: false, urlSlug: 'q-q' };
+  const seed = {
+    filters: { satovi: { schemaVersion: 1, filters: [
+      { id: 'group', children: [{ id: 'brand', options: [casio, other] }] },
+    ] } },
+    catalogPage: { items: [{ id: 'product' }], facets: { brand: {
+      values: [{ value: 'casio', label: 'Casio', color: '', image: '', count: 2 },
+        { value: 'qq', label: 'Special label', color: '#000', image: '', count: 0 }],
+      numbers: [11, 15], selected: ['qq']
+    } } },
+  };
+  const packed = JSON.parse(JSON.stringify(packCatalogPageData(seed)));
+  assert.equal(packed.catalogWireFormat, 1);
+  assert.deepEqual(packed.catalogPage.facets.brand.values[0], [0, 2]);
+  assert.deepEqual(unpackCatalogPageData(packed), seed);
+  assert.equal(unpackCatalogPageData(seed), seed);
+});
+
+test('edge admits each public brand first page and leaves actual filter requests separate', () => {
+  for (const brand of ['daniel-klein', 'orient', 'casio', 'orient-star', 'q-q']) {
+    const route = params => '/public/catalog/page?' + new URLSearchParams({
+      department: 'satovi', pathname: '/brend/' + brand, page: '1', params, configurationVersion: 'current'
+    });
+    assert.match(edgeCatalogRoute(route('sort=newest')), /%2Fbrend%2F/);
+    assert.equal(edgeCatalogRoute(route('sort=price-asc')), null);
   }
 });

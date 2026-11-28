@@ -322,11 +322,34 @@ export default {
       headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
       headers.set('Cache-Control', 'no-store, no-transform');
     }
+    const canCompress = request.method === 'GET' && response.status === 200 && response.body &&
+      /text\/html/i.test(headers.get('Content-Type') || '') && !headers.has('Content-Encoding') &&
+      (PUBLIC_PATHS.has(publicPath) || isProductPath(publicPath) || isBrandPath(publicPath));
+    if (canCompress) {
+      headers.append('Vary', 'Accept-Encoding');
+      if (acceptsGzip(request)) {
+        headers.set('Content-Encoding', 'gzip');
+        headers.delete('Content-Length');
+        const compressed = response.body.pipeThrough(new CompressionStream('gzip'));
+        return new Response(compressed, { status: response.status, statusText: response.statusText, headers, encodeBody: 'manual' });
+      }
+    }
     return new Response(response.body, {
       status: response.status, statusText: response.statusText, headers,
     });
   },
 };
+
+function acceptsGzip(request) {
+  const advertised = request.cf?.clientAcceptEncoding ?? request.headers.get('Accept-Encoding') ?? '';
+  const qualities = new Map(advertised.toLowerCase().split(',').map(value => {
+    const [encoding, ...parameters] = value.trim().split(';');
+    const quality = parameters.map(parameter => parameter.trim()).find(parameter => parameter.startsWith('q='));
+    return [encoding.trim(), quality === undefined ? 1 : Number(quality.slice(2))];
+  }));
+  const quality = qualities.get('gzip') ?? qualities.get('*') ?? 0;
+  return quality > 0 && quality <= 1;
+}
 
 function originHeaders(request, env) {
   return env.EDGE_SHARED_SECRET ? {

@@ -17,9 +17,13 @@ export function edgeCatalogRoute(route) {
     return route;
   if (!path.startsWith('page?')) return null;
   const query = new URLSearchParams(path.slice(5));
+  const pathname = query.get('pathname') || '';
+  const department = query.get('department');
+  const brandListing = department === 'satovi' && /^\/brend\/[a-z0-9][a-z0-9-]{0,180}$/.test(pathname);
+  const listingPath = defaultPaths.has(pathname) || (department === 'satovi' && publicListingPaths.has(pathname));
   if (query.get('page') !== '1' || !['', 'sort=newest'].includes(query.get('params') || '') ||
-      !['satovi', 'naocare', 'baterije', 'daljinski'].includes(query.get('department')) ||
-      !defaultPaths.has(query.get('pathname') || '') ||
+      !['satovi', 'naocare', 'baterije', 'daljinski'].includes(department) ||
+      (!listingPath && !brandListing) ||
       [...query.keys()].some(key => !['department', 'pathname', 'page', 'params', 'configurationVersion'].includes(key) ||
         query.getAll(key).length > 1)) return null;
   query.delete('configurationVersion');
@@ -92,8 +96,11 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
         body = await source.arrayBuffer();
       }
       const data = refreshed || metadata(response);
+      const brandListing = normalized.startsWith(publicRoot + 'page?') &&
+        new URLSearchParams(normalized.slice((publicRoot + 'page?').length)).get('pathname')?.startsWith('/brend/');
+      const cacheableBrand = !brandListing || response.headers.get('Server-Timing')?.includes('catalog_cache;desc="prewarmed"');
       if (!force && flights.has(key.url + ':refresh')) return { body: body.byteLength ? body : null, status: source.status, headers, refreshed };
-      if (source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
+      if (cacheableBrand && source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
         const stored = new Headers(headers);
         stored.delete('Server-Timing');
         stored.set('Cache-Control', `public,max-age=${Math.ceil((data.staleUntil - Date.now()) / 1000)}`);
