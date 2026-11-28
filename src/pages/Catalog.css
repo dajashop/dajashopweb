@@ -20,10 +20,12 @@
   border-bottom: 1px solid var(--color-border, #e5e7eb);
   padding: 8px 12px;
 }
-.catalog-mobile-trigger .fd-trigger {
+.catalog-mobile-trigger > .fd-trigger,
+.catalog-filter-dock > .fd-trigger {
   width: 100%;
-  justify-content: center;
 }
+
+.catalog-filter-end, .catalog-filter-dock { display: none; }
 
 /* LAYOUT: sidebar + sadržaj (desktop) */
 .catalog__description {
@@ -219,6 +221,18 @@
   .catalog-mobile-trigger {
     display: block;
   }
+  .catalog-filter-end {
+    display: block;
+    height: 16px;
+  }
+  .catalog-filter-dock {
+    display: flex;
+    bottom: var(--fd-bottom);
+    z-index: 20;
+    height: var(--fd-height);
+    pointer-events: none;
+  }
+  .catalog-filter-dock[data-floating] { position: sticky; }
   .catalog-layout {
     grid-template-columns: 1fr;
     gap: 12px;

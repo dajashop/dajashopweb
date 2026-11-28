@@ -1,6 +1,6 @@
 import { catalogLanding } from '../data/catalogLandings.js';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './Catalog.css';
 import { useNavigationType, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { CatalogPreparationContext } from '../context/CatalogPreparation.jsx';
@@ -93,6 +93,8 @@ function brandDescription(name) {
 
 export default function Catalog({ department = 'satovi', seo }) {
   const { t: translateText, money, locale } = useStorefront();
+  const [filterEndSlot, setFilterEndSlot] = useState(null);
+  const filterEndMarker = useRef(null);
 
   const { user, staffReady } = useAuth();
   const includeHiddenForAdmin = Boolean(staffReady && isAdminEmail(user?.email));
@@ -407,7 +409,7 @@ export default function Catalog({ department = 'satovi', seo }) {
       />
 
       <div className="catalog-mobile-trigger lg:hidden mb-4">
-        <FilterDrawer department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
+        <FilterDrawer endSlot={filterEndSlot} endMarker={filterEndMarker} scrollKey={scrollKey} department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
       </div>
 
       <div className="catalog-layout lg:grid lg:grid-cols-[260px_1fr] lg:gap-8 items-start">
@@ -505,6 +507,8 @@ export default function Catalog({ department = 'satovi', seo }) {
           >
             {translateText(renderContent())}
           </motion.div>
+          <div ref={filterEndMarker} className="catalog-filter-end" aria-hidden="true" />
+          <div ref={setFilterEndSlot} className="catalog-filter-dock" />
         </main>
       </div>
     </motion.div></CatalogParamsContext.Provider></CatalogPreparationContext.Provider>
