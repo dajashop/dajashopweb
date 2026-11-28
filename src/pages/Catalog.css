@@ -64,6 +64,7 @@
 
 .sidebar-filters .filters {
   box-sizing: border-box;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
   max-height: calc(100vh - var(--header-h, 76px) - 8px - 6vh - 24px);
   max-height: calc(100dvh - var(--header-h, 76px) - 8px - 6vh - 24px);
 }
