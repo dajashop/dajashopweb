@@ -475,6 +475,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
                   {Object.entries(flagLabels).map(([flag, label]) => (
                     <button
                       key={flag}
+                      disabled={p._catalogStale === true}
                       onClick={() => toggleMarketingFlag(flag)}
                       className={`rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
                         marketingFlags.includes(flag)
@@ -493,6 +494,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
                 <>
               {/* 1. Oznake proizvoda */}
               <button
+                disabled={p._catalogStale === true}
                 onClick={() => {
                   setIsFlagMenuOpen((open) => !open);
                 }}
@@ -508,6 +510,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
 
               {/* 2. Toggle Vidljivosti (NOVO DUGME) */}
               <button
+                disabled={p._catalogStale === true}
                 onClick={toggleVisibility}
                 className={`flex items-center justify-center p-2 rounded-lg transition-colors ${
                   p.isVisible === false
@@ -528,7 +531,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
               {/* 3. Izmeni */}
               <button
                 onClick={() => void openAdminEditor()}
-                disabled={isLoadingEditor}
+                disabled={isLoadingEditor || p._catalogStale === true}
                 className="flex items-center justify-center p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
                 title={translateText(isLoadingEditor ? 'Učitavanje artikla…' : 'Izmeni')}
               >
@@ -538,6 +541,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
               {/* 4. Obriši */}
               {canDeleteProduct && (
                 <button
+                  disabled={p._catalogStale === true}
                   onClick={() => setDeleteId(p.id)}
                   className="flex items-center justify-center p-2 rounded-lg bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 transition-colors"
                   title={translateText("Obriši")}

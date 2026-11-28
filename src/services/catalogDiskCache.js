@@ -1,12 +1,16 @@
 import { isPreferenceStorageAllowed } from './consentStorage.js';
 
+const entryLimits = { listing: 3, brand: 5, product: 40 };
+
 export function persistentCatalogKey(key) {
   if (/^product:public:[^:]+$/.test(key)) return 'product';
   if (key === 'listing:home') return 'listing';
   if (!key.startsWith('listing:page?')) return null;
   const query = new URLSearchParams(key.slice('listing:page?'.length));
-  if (!['', '/catalog', '/muski-satovi', '/zenski-satovi', '/naocare', '/baterije', '/daljinski'].includes(query.get('pathname') || '') || query.get('page') !== '1' || !['', 'sort=newest'].includes(query.get('params') || '')) return null;
-  return 'listing';
+  if (query.get('page') !== '1' || !['', 'sort=newest'].includes(query.get('params') || '')) return null;
+  const pathname = query.get('pathname') || '';
+  if (['', '/catalog', '/muski-satovi', '/zenski-satovi', '/naocare', '/baterije', '/daljinski'].includes(pathname)) return 'listing';
+  return query.get('department') === 'satovi' && /^\/brend\/[a-z0-9][a-z0-9-]{0,180}$/.test(pathname) ? 'brand' : null;
 }
 
 let database;
@@ -102,10 +106,10 @@ export async function writeCatalogDisk(key, entry, isCurrent) {
       store.put(record);
       index.put(summary);
       const candidates = [summary, ...list.result.filter(item => item.key !== key)].sort((a, b) => b.touchedAt - a.touchedAt);
-      const counts = { listing: 0, product: 0 };
+      const counts = { listing: 0, brand: 0, product: 0 };
       let bytes = 0;
       for (const candidate of candidates) {
-        if (candidate.retainUntil <= Date.now() || counts[candidate.kind] === (candidate.kind === 'listing' ? 3 : 40) ||
+        if (candidate.retainUntil <= Date.now() || counts[candidate.kind] === entryLimits[candidate.kind] ||
             bytes + candidate.bytes > 4 * 1024 * 1024) {
           store.delete(candidate.key);
           index.delete(candidate.key);

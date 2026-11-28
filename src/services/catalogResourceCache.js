@@ -1,4 +1,4 @@
-import { invalidateCatalogDisk, readCatalogDisk, writeCatalogDisk } from './catalogDiskCache.js';
+import { invalidateCatalogDisk, persistentCatalogKey, readCatalogDisk, writeCatalogDisk } from './catalogDiskCache.js';
 import { onStaffAccessTokenChange } from './apiClient.js';
 
 // Bounded, in-memory cache; public and staff resources use separate keys.
@@ -7,6 +7,7 @@ const requests = new Map();
 let diskGeneration = 0;
 const TTL = 60_000;
 const RETAIN = 5 * 60_000;
+const BRAND_PREVIEW_RETAIN = 15 * 60_000;
 const updates = 'daja:catalog-cache-invalidated';
 
 export function staleCatalog(value) {
@@ -29,7 +30,13 @@ export function rememberResource(key, value, persist = true) {
   const now = Date.now();
   const confirmed = Number.isFinite(meta?.generatedAt) && Number.isFinite(meta?.freshUntil) && Number.isFinite(meta?.staleUntil);
   const freshUntil = confirmed ? Math.min(meta.freshUntil, saleExpiry) : Math.min(now + TTL, saleExpiry);
-  const retainUntil = confirmed ? Math.min(meta.staleUntil, meta.generatedAt + RETAIN) : Math.min(now + RETAIN, saleExpiry);
+  // A brand revisit can reuse the cards while fetching current prices. The
+  // original metadata still controls freshness and outage fallback.
+  const staff = key.startsWith('admin:');
+  const brandPreview = (confirmed || staff) && !staleCatalog(value) &&
+    persistentCatalogKey(staff ? 'listing:' + key.slice('admin:'.length) : key) === 'brand';
+  const retainUntil = brandPreview ? (confirmed ? meta.generatedAt : now) + BRAND_PREVIEW_RETAIN
+    : confirmed ? Math.min(meta.staleUntil, meta.generatedAt + RETAIN) : Math.min(now + RETAIN, saleExpiry);
   if (entries.get(key)?.value?._catalogCache?.generatedAt > meta?.generatedAt) return;
   const entry = { value, freshUntil: staleCatalog(value) ? 0 : freshUntil, retainUntil };
   entries.delete(key);

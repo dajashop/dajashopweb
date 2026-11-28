@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi, subscribePublicCatalogRealtime, subscribeStaffCatalogRealtime } from '../services/dajaPlatform.js';
 import { usePageData } from '../ssr/PageData.jsx';
 import { useConsent } from '../context/ConsentContext.jsx';
+import { persistentCatalogKey } from '../services/catalogDiskCache.js';
 
 const listingKey = (route, admin) => `${admin ? 'admin' : 'listing'}:${route}`;
 function requestListing(route, admin, signal, force = false) {
@@ -16,6 +17,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   const { hasDecision } = useConsent();
   const seed = page?.data?.[seedField];
   const cacheKey = listingKey(route, includeHiddenForAdmin);
+  const brandPage = enabled && persistentCatalogKey(listingKey(route, false)) === 'brand';
   const department = route.startsWith('page?') ? new URLSearchParams(route.slice(5)).get('department') : seedField;
   // Never carry hidden/admin cards into a public view or another department.
   const scope = `${includeHiddenForAdmin ? 'admin' : 'public'}:${department}`;
@@ -25,24 +27,27 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   const first = useRef(true);
   const retryAction = useRef(null);
   const current = state.route === cacheKey ? state.data : cachedResource(cacheKey, true);
+  const error = state.request === cacheKey ? state.error : null;
+  const retained = brandPage && !current && !error ? cachedResource(cacheKey) : null;
+  const preview = retained?.items?.length && (retained._catalogCache || includeHiddenForAdmin) ? retained : null;
   // Public cards may remain while the same route gains staff access. Never
   // carry hidden cards back into a public scope or another department.
   const promotingPublic = includeHiddenForAdmin && state.scope === `public:${department}` && state.route === listingKey(route, false);
-  const previousData = current || (state.scope === scope || promotingPublic ? state.data : null);
+  const previousData = current || preview || (state.scope === scope || promotingPublic ? state.data : null);
+  const rechecking = brandPage && current && (state.pending || error) && !cachedResource(cacheKey, true);
   const data = useMemo(() => {
     if (!previousData) return null;
-    const stale = staleCatalog(previousData);
+    const stale = Boolean(preview || rechecking) || staleCatalog(previousData);
     const items = previousData.items.map(item => {
       const product = page?.hydrating ? item : currentCatalogPrice(item);
       return stale ? { ...product, _catalogStale: true } : product;
     });
     return { ...previousData, items };
-  }, [previousData, clock, page?.hydrating]);
-  const displayingPrevious = !current && Boolean(data) && !promotingPublic;
+  }, [previousData, clock, page?.hydrating, preview, rechecking]);
+  const displayingPrevious = !current && !preview && Boolean(data) && !promotingPublic;
   const previousRoute = state.route.replace(/^(?:admin|listing):/, '');
   const changingPage = displayingPrevious && route.startsWith('page?') && previousRoute.startsWith('page?')
     && new URLSearchParams(route.slice(5)).get('page') !== new URLSearchParams(previousRoute.slice(5)).get('page');
-  const error = state.request === cacheKey ? state.error : null;
   const busy = enabled && !error && (state.request !== cacheKey || state.pending || !current);
   useEffect(() => {
     if (!enabled) return undefined;
@@ -71,6 +76,9 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
           if (known && cachedResource(cacheKey, true)) {
             setState({ route: cacheKey, request: cacheKey, scope, data: known, error: null, pending: false });
             return;
+          }
+          if (brandPage && known?.items.length) {
+            setState({ route: cacheKey, request: cacheKey, scope, data: known, error: null, pending: true });
           }
         }
         const result = await requestListing(route, includeHiddenForAdmin, signal, force);
@@ -108,7 +116,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       window.removeEventListener(catalogInvalidationEvent, refresh);
       if (retryAction.current === retry) retryAction.current = null;
     };
-  }, [route, cacheKey, scope, enabled, includeHiddenForAdmin, hasDecision]);
+  }, [route, cacheKey, scope, enabled, includeHiddenForAdmin, hasDecision, brandPage]);
   useEffect(() => {
     if (!enabled || !current || state.route !== cacheKey || state.pending || staleCatalog(current) ||
         !route.startsWith('page?') || !backgroundCatalogAllowed() || typeof IntersectionObserver === 'undefined' ||
