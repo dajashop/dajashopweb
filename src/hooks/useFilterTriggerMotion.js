@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-const FLIGHT_MS = 250;
-const DOCK_DISTANCE = 160;
+const FLIGHT_MS = 320;
+const DOCK_DISTANCE = 272;
+const DOCK_RESPONSE_MS = 56;
 const smooth = value => value * value * (3 - 2 * value);
 const mix = (from, to, progress) => from + (to - from) * progress;
 
@@ -22,6 +23,9 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     const viewport = window.visualViewport;
     let geometry, flight, lastPose, lastTime, lastY, atTop;
     let dock = 0;
+    let dockVelocity = 0;
+    let viewportWidth = window.innerWidth;
+    let bodyLocked = document.body.style.position === 'fixed';
     let frame = null;
     let dirty = true;
     let pinDirty = true;
@@ -55,8 +59,9 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
 
     function update(now) {
       frame = null;
-      if (!mobile.matches || document.body.style.position === 'fixed' || button.getAttribute('aria-expanded') === 'true') return;
-      const layoutChanged = dirty || pinDirty;
+      if (!mobile.matches || bodyLocked || button.getAttribute('aria-expanded') === 'true') return;
+      const layoutChanged = dirty;
+      const viewportChanged = pinDirty;
       if (dirty) {
         geometry = measure();
         dirty = false;
@@ -72,7 +77,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const restoredAfterResize = layoutChanged && Math.abs(y - lastY) > window.innerHeight;
       const instant = reset || reduced.matches || restoredAfterResize;
       reset = false;
-      const elapsed = lastTime === undefined ? 16 : Math.max(0, Math.min(40, now - lastTime));
+      const elapsed = lastTime === undefined ? 0 : Math.max(0, Math.min(64, now - lastTime));
       lastTime = now;
       lastY = y;
 
@@ -81,14 +86,29 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const shortList = g.endY - g.startY <= g.pinY - g.edge;
       const nextTop = shortList || y <= 0 || startY >= g.edge + (atTop === false ? 6 : 0);
       // Through the middle of a long list, CSS alone keeps the compact button pinned.
-      if (!layoutChanged && !instant && !flight && atTop === false && !nextTop &&
+      if (!layoutChanged && !viewportChanged && !instant && !flight && atTop === false && !nextTop &&
           dock === 0 && endY - g.pinY >= DOCK_DISTANCE) return;
       // Sticky positioning carries the button past the newsletter boundary natively.
       const stickyY = Math.max(g.mainY - y, Math.min(g.pinY, endY));
       const proximity = Math.max(0, Math.min(1, 1 - (endY - g.pinY) / DOCK_DISTANCE));
       const targetDock = reduced.matches ? Number(endY <= g.pinY) : smooth(proximity);
-      dock = instant ? targetDock : mix(dock, targetDock, 1 - Math.exp(-elapsed / 32));
-      if (Math.abs(targetDock - dock) < 0.001) dock = targetDock;
+      if (instant) {
+        dock = targetDock;
+        dockVelocity = 0;
+      } else if (dock !== targetDock || dockVelocity !== 0) {
+        // Exact critically damped motion for this frame interval. Reversing a swipe
+        // changes the destination while preserving the current width and velocity.
+        const dt = dockVelocity === 0 ? Math.min(elapsed, 16) : elapsed;
+        const offset = dock - targetDock;
+        const rate = dockVelocity + offset / DOCK_RESPONSE_MS;
+        const decay = Math.exp(-dt / DOCK_RESPONSE_MS);
+        dock = targetDock + (offset + rate * dt) * decay;
+        dockVelocity = (dockVelocity - rate * dt / DOCK_RESPONSE_MS) * decay;
+        if (Math.abs(dock - targetDock) < 0.001 && Math.abs(dockVelocity) * DOCK_RESPONSE_MS < 0.001) {
+          dock = targetDock;
+          dockVelocity = 0;
+        }
+      }
       const compactPose = { right: g.right, y: stickyY, width: mix(g.compact, g.width, dock) };
       const topPose = { right: g.startRight, y: startY, width: g.startWidth };
 
@@ -119,7 +139,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         setFloating(false);
         if (lastPose) {
           button.style.removeProperty('transform');
-          button.style.removeProperty('--fd-inverse-scale');
+          content.style.removeProperty('transform');
           paintedTransform = paintedScale = undefined;
         }
         lastPose = null;
@@ -134,11 +154,11 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         paintedTransform = transform;
       }
       if (paintedScale !== scale) {
-        button.style.setProperty('--fd-inverse-scale', 1 / scale);
+        content.style.transform = scale === 1 ? '' : `scaleX(${1 / scale})`;
         paintedScale = scale;
       }
       lastPose = pose;
-      if (dock !== targetDock) queue();
+      if (dock !== targetDock || dockVelocity !== 0) queue();
     }
 
     function queue() {
@@ -152,6 +172,15 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       pinDirty = true;
       queue();
     }
+    function resizeViewport() {
+      // Mobile browser chrome changes the bottom inset without changing catalog width.
+      if (window.innerWidth === viewportWidth) {
+        moveViewport();
+        return;
+      }
+      viewportWidth = window.innerWidth;
+      invalidate();
+    }
     function restore() {
       reset = true;
       invalidate();
@@ -161,10 +190,15 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     for (const node of [top, content, endSlot, main, header, document.body]) {
       if (node) sizes.observe(node);
     }
-    const lock = new MutationObserver(restore);
+    const lock = new MutationObserver(() => {
+      const locked = document.body.style.position === 'fixed';
+      if (locked === bodyLocked) return;
+      bodyLocked = locked;
+      if (!locked) restore();
+    });
     lock.observe(document.body, { attributes: true, attributeFilter: ['style'] });
     window.addEventListener('scroll', queue, { passive: true });
-    window.addEventListener('resize', invalidate);
+    window.addEventListener('resize', resizeViewport);
     window.addEventListener('pageshow', restore);
     viewport?.addEventListener('resize', moveViewport);
     viewport?.addEventListener('scroll', moveViewport);
@@ -180,7 +214,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       sizes.disconnect();
       lock.disconnect();
       window.removeEventListener('scroll', queue);
-      window.removeEventListener('resize', invalidate);
+      window.removeEventListener('resize', resizeViewport);
       window.removeEventListener('pageshow', restore);
       viewport?.removeEventListener('resize', moveViewport);
       viewport?.removeEventListener('scroll', moveViewport);
@@ -189,7 +223,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       endSlot.removeAttribute('data-floating');
       top.inert = false;
       button.style.removeProperty('transform');
-      button.style.removeProperty('--fd-inverse-scale');
+      content.style.removeProperty('transform');
     };
   }, [endSlot, endMarker, topRef, floatingRef, fixedAnchorRef]);
   useBrowserLayoutEffect(() => {
