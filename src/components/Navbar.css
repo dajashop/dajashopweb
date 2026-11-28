@@ -1,360 +1,212 @@
-/* Base */
 .navbar {
-  border-top: 1px solid var(--color-border, rgba(0, 0, 0, 0.06));
-  border-bottom: 1px solid var(--color-border, rgba(0, 0, 0, 0.06));
+  border-block: 1px solid var(--color-border, rgba(0, 0, 0, 0.06));
   border-end-start-radius: inherit;
   border-end-end-radius: inherit;
   background: var(--color-bg, #fff);
   color: var(--color-text, #111);
 }
+
 .navbar .container {
   max-width: 1600px;
   margin: 0 auto;
-  padding-inline: 12px;
-}
-
-.navbar__wrap {
-  display: grid;
-  gap: 6px;
-  padding: 8px 0;
-  min-width: 0;
+  padding: 8px 12px;
 }
 
 .navbar__row {
   display: flex;
-  align-items: center; /* KLJUČNO: Vertikalno centriranje za poravnanje */
-  gap: 16px; /* Zadržavamo širi desktop razmak */
+  align-items: center;
+  gap: 16px;
   min-width: 0;
 }
 
-/* --- UNIVERZALNI ČIP/PILULA STIL (Kopirano iz mobilnog fiksa) --- */
-/* Primenjujemo vizuelni stil čipa na Katalog i Labelu, zadržavajući funkcionalnost */
-.navbar__all,
-.navbar__label {
-  /* Osnovni stilovi za poravnanje i dimenzije */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 34px;
-  min-height: 34px;
-  padding: 0 10px; /* Kompaktan horizontalni padding */
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 700;
-  white-space: nowrap;
-  border-radius: 999px;
-
-  /* Vizuelni stil čipa */
-  border: 1px solid var(--color-border, #e5e7eb);
-  background: color-mix(
-    in oklab,
-    var(--color-surface, #f5f5f7) 92%,
-    var(--color-bg, #fff)
-  );
-  color: var(--color-text, #111);
-  text-decoration: none;
-}
-
-/* Posebni stil za Katalog (nasleđuje gornji stil) */
-.navbar__all {
-  flex: 0 0 auto;
-  font-weight: 800; /* Moguće jači font za Katalog, kao u originalu */
-}
-
-/* Grupisanje */
 .navbar__group {
   position: relative;
   flex: 0 0 auto;
-  padding-bottom: 0px; /* Zadržavamo padding za hover zonu */
 }
 
-/* Prilagođavanje Labele da izgleda kao čip (ali je i dalje dugme/labela) */
 .navbar__label {
-  display: inline-block;
-  cursor: default;
-  background: transparent;
-  border: 0;
-
-  /* Poništavamo padding iz univerzalnog bloka, vraćamo na 0 padding/border jer 
-     ovaj element NE treba da izgleda kao čip, već da se ponaša kao okidač za čip koji je ispod (na hover). 
-     Ako želimo da i okidač izgleda kao čip, moramo primeniti stil i na .navbar__label. */
-
-  /* IZMENA: Da bi i labela izgledala kao čip, moramo dozvoliti da nasledi stilove iz .navbar__all, .navbar__label */
-  /* Ali moramo obezbediti da ne pokvari centriranje unutar .navbar__group. */
-
-  /* Resetujemo neke vrednosti kako bi se lakše nasleđivale dimenzije i pozicija za hover*/
-  padding: 0;
-  height: auto;
-  min-height: initial;
-  background: transparent; /* Resetujemo pozadinu za tekst, oslanjamo se na hover */
-  border: none;
-  border-radius: 0;
-  font-size: 12px;
-  font-weight: 700;
-  opacity: 0.95;
-}
-
-/* Vraćamo labelu na stari izgled, ali sa centriranjem u redu da bi se poravnala. 
-   Ako želimo da i Labela izgleda kao čip, onda: */
-
-/* Poništavamo labele da bi se koristio univerzalni stil */
-.navbar__group:not([data-open="true"]) > .navbar__label {
-  /* Desktop element koji se ponaša kao čip (ali je okidač za dropdown) */
-
-  /* Ponovo definišemo čip stil za labelu, ali bez background/border miksa ako to kvari hover */
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   height: 34px;
-  min-height: 34px;
   padding: 0 10px;
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 700;
-  white-space: nowrap;
-  border-radius: 999px;
   border: 1px solid var(--color-border, #e5e7eb);
-  background: color-mix(
-    in oklab,
-    var(--color-surface, #f5f5f7) 92%,
-    var(--color-bg, #fff)
-  );
-  cursor: pointer; /* Omogućavamo kursor za hover */
-}
-/* Sakrivanje mobilnog čipa na desktopu */
-.navbar__chip {
-  display: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-surface, #f5f5f7) 92%, var(--color-bg, #fff));
+  color: var(--color-text, #111);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-/* Desktop dropdown - Ovi stilovi OSTAJU nepromenjeni (hover funkcionalnost) */
+.navbar__label.active {
+  border-color: var(--color-text, #111);
+  background: var(--color-text, #111);
+  color: var(--color-bg, #fff);
+}
+
+.navbar__label:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
 .navbar__dropdown {
   display: none;
   position: absolute;
   top: 100%;
-  margin-top: 6px;
-  z-index: 1000;
   left: 50%;
   transform: translateX(-50%);
-  padding: 8px;
-  grid-template-columns: 1fr;
-  gap: 6px;
   z-index: 60;
+  min-width: 180px;
+  margin-top: 6px;
+  padding: 8px;
+  gap: 6px;
   background: var(--color-surface, #f5f5f7);
   border: 1px solid var(--color-border, #e5e7eb);
   border-radius: var(--radius, 12px);
   box-shadow: var(--shadow-2, 0 4px 10px rgba(0, 0, 0, 0.08));
-  min-width: 180px;
 }
+
 .navbar__dropdown a {
   padding: 8px 10px;
   border-radius: 8px;
   color: var(--color-text, #111);
   white-space: nowrap;
 }
-/* Mouse clicks retain focus; only keyboard focus should keep a menu open. */
-@media (hover: hover) and (pointer: fine) {
-  .navbar__group:not([data-dismissed="true"]):hover .navbar__dropdown,
-  .navbar__group:not([data-dismissed="true"]):has(:focus-visible) .navbar__dropdown {
-    display: grid; /* Desktop: Prikaz na hover! */
+
+.navbar__overview { font-weight: 700; }
+
+@media (min-width: 1024px) {
+  .navbar__group::after {
+    content: "";
+    position: absolute;
+    inset: 100% -8px auto;
+    height: 12px;
   }
-}
-.navbar__group::after {
-  content: "";
-  position: absolute;
-  left: -8px;
-  right: -8px;
-  top: 100%;
-  height: 12px; /* nevidljivi most */
+
+  .navbar__group:not([data-dismissed="true"]):has(:focus-visible) .navbar__dropdown { display: grid; }
 }
 
-/* --- MOBILNI STILOVI (media query ostaje kao override za mobilnu estetiku) --- */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .navbar__group:not([data-dismissed="true"]):hover .navbar__dropdown { display: grid; }
+}
+
+.navbar__sub { display: none; }
 
 @media (max-width: 1023px) {
+  .navbar { position: relative; }
+
   .navbar .navbar__wrap {
     width: 100%;
     padding-inline: 0;
   }
 
-  .navbar__row {
-    overflow-x: auto;
-    gap: 8px;
-    overflow: hidden;
-    padding-bottom: 6px;
-    scroll-snap-type: initial;
-  }
-  .navbar__label {
-    display: none; /* Sakrij labelu na mobilnom */
-  }
-  .navbar__chip {
-    display: inline-flex; /* Prikaz čipa na mobilnom */
-    align-items: center;
-    justify-content: center;
-    scroll-snap-align: start;
-    padding: 10px 14px;
-    border-radius: 999px;
-    border: 1px solid var(--color-border, #e5e7eb);
-    background: color-mix(
-      in oklab,
-      var(--color-surface, #f5f5f7) 92%,
-      var(--color-bg, #fff)
-    );
-    color: var(--color-text, #111);
-    font-weight: 800;
-    white-space: nowrap;
-  }
-  .navbar__group[data-open="true"] .navbar__chip {
-    background: var(--primary-16, rgba(0, 0, 0, 0.12));
-    border-color: var(--color-primary, #000);
-  }
-  .navbar__dropdown {
-    display: none !important;
-  }
-
-  .navbar__sub {
-    border-top: 1px dashed var(--color-border, #e5e7eb);
-    padding-top: 6px;
-  }
-  .navbar__sub {
-    overflow: hidden;
-    min-width: 0;
-  }
-
+  .navbar__row,
   .navbar__subrow {
     display: flex;
-    gap: 8px;
-    width: 100%;
-    max-width: 100%;
+    gap: 6px;
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-x;
     overscroll-behavior-x: contain;
-    overscroll-behavior-y: none;
-    padding-bottom: 2px;
+    scrollbar-width: none;
+    touch-action: manipulation;
+  }
+
+  .navbar__row {
+    position: relative;
+    z-index: 1;
+  }
+
+  .navbar__row::-webkit-scrollbar,
+  .navbar__subrow::-webkit-scrollbar { display: none; }
+
+  .navbar__label[aria-expanded="true"]:not(.active) {
+    background: var(--primary-16, rgba(0, 0, 0, 0.12));
+  }
+
+  .navbar__chevron {
+    flex: none;
+    opacity: .6;
+    transition: transform 200ms ease;
+  }
+
+  .navbar__label[aria-expanded="true"] .navbar__chevron { transform: rotate(180deg); }
+
+  /* The panel floats below the row and never changes the sticky header's height. */
+  .navbar__sub {
+    position: absolute;
+    display: block;
+    inset: calc(100% - 5px) 0 auto;
+    z-index: 0;
+    padding-top: 5px;
+    border: 1px solid var(--color-border, #e5e7eb);
+    border-radius: 0 0 var(--radius, 12px) var(--radius, 12px);
+    background: var(--color-bg, #fff);
+    box-shadow: 0 5px 12px rgba(0, 0, 0, .09);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-7px);
+    transition: transform 220ms cubic-bezier(.22, .75, .24, 1), opacity 180ms ease, visibility 0s 220ms;
+  }
+
+  .navbar__sub[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+    transition-delay: 0s;
+  }
+
+  .navbar__subrow {
+    gap: 8px;
+    padding: 6px 8px 9px;
+    scroll-padding-inline: 8px;
     scroll-snap-type: x proximity;
+    animation: navbar-subcategories-in 200ms ease-out both;
   }
 
   .navbar__pill {
-    scroll-snap-align: start;
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    padding: 8px 12px;
-    border-radius: 999px;
+    min-height: 34px;
+    padding: 5px 12px;
+    scroll-snap-align: start;
     border: 1px solid var(--color-border, #e5e7eb);
+    border-radius: 999px;
     background: var(--color-surface, #f5f5f7);
     color: var(--color-text, #111);
-    font-weight: 700;
+    font-size: .875rem;
     white-space: nowrap;
   }
-}
 
-/* Sitni fiksovi */
-.navbar__row > * {
-  min-width: 0;
-}
-.navbar__wrap a,
-.navbar__wrap button {
-  text-decoration: none;
-}
-/* Mobilni – scroll optimizacije */
-@media (max-width: 1023px) {
-  .navbar__row {
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-x;
-    overscroll-behavior-x: contain;
-    overscroll-behavior-y: none;
-  }
-  .navbar__row::-webkit-scrollbar {
-    display: none;
-  }
-  .navbar__row {
-    scrollbar-width: none;
-  }
-  .navbar__subrow {
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-x;
-    overscroll-behavior-x: contain;
-    overscroll-behavior-y: none;
-  }
-}
-/* === MOBILNI: poravnaj "Katalog" i čipove u ISTU liniju === */
-/* Ovaj blok je za mobilni i mora ostati, ali sada su desktop stilovi veoma slični */
-@media (max-width: 1023px) {
-  .navbar__row {
-    align-items: center;
-    padding-bottom: 0;
-    gap: 6px;
-  }
-
-  .navbar__group {
-    padding-bottom: 0;
-  }
-  .navbar__group::after {
-    display: none;
-  }
-
-  .navbar__all,
-  .navbar__chip {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 34px;
-    min-height: 34px;
-    padding: 0 10px;
-    font-size: 12px;
-    line-height: 1;
-    font-weight: 700;
-    white-space: nowrap;
-    border-radius: 999px;
-    border: 1px solid var(--color-border, #e5e7eb);
-    background: color-mix(
-      in oklab,
-      var(--color-surface, #f5f5f7) 92%,
-      var(--color-bg, #fff)
-    );
-    color: var(--color-text, #111);
+  .navbar__pill.navbar__overview {
+    background: var(--color-text, #111);
+    color: var(--color-bg, #fff);
   }
 }
 
-/* Ekstra tesni ekrani */
 @media (max-width: 360px) {
-  .navbar__all,
-  .navbar__chip {
+  .navbar__label {
     height: 32px;
-    min-height: 32px;
-    padding: 0 8px;
+    padding-inline: 8px;
     font-size: 11px;
   }
 }
-/* ... (tvoj postojeći kod iznad) ... */
 
-/* Dodatak za aktivni link */
-.navbar__all.active,
-.navbar__label.active,
-.navbar__group:not([data-open="true"]) > .navbar__label.active {
-  background: var(--color-text, #111);
-  color: var(--color-bg, #fff);
-  border-color: var(--color-text, #111);
+@keyframes navbar-subcategories-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-/* Klasa koja forsira prikaz dropdowna (za Ostalo) */
-.show-override {
-  display: grid !important;
-}
-
-/* Sitna korekcija za chevron ikonicu */
-.navbar__label svg {
-  vertical-align: middle;
-}
-@media (max-width: 1023px) {
-  /* Dozvoli prikaz, ali stilizuj kao čip ako koristiš kombinovanu klasu */
-  .navbar__label {
-    display: inline-flex;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .navbar__sub, .navbar__chevron { transition: none; }
+  .navbar__subrow { animation: none; }
 }

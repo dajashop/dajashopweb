@@ -334,7 +334,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     position: relative;
-    clip-path: inset(0 -48px -48px);
+    clip-path: inset(0 -48px -80px);
     border: 0;
     border-bottom-left-radius: var(--header-bottom-radius);
     border-bottom-right-radius: var(--header-bottom-radius);
@@ -376,7 +376,12 @@
   }
 
   /* Keep the brand bar in the layout to preserve scroll position. */
-  .header-sticky[data-mobile-search][data-header-collapsed] .header > .navbar:not(:has(:focus-visible)) {
+  .header-sticky[data-mobile-search][data-header-nav-hidden] .navbar:not(:has(:focus-visible)) {
+    pointer-events: none;
+  }
+
+  .header-sticky[data-mobile-search][data-header-nav-hidden] .navbar:not(:has(:focus-visible))
+    :is(.navbar__wrap, .navbar__sub) {
     visibility: hidden;
     pointer-events: none;
   }

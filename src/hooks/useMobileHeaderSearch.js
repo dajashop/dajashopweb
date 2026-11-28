@@ -6,6 +6,7 @@ const SCROLL_DISTANCE = 192;
 const SETTLE_DELAY = 140;
 const REVERSE_DISTANCE = 4;
 const COMPACT_LABEL_INSETS = 40;
+const NAV_FADE_END = 2 / 3;
 const clampProgress = value => Math.max(0, Math.min(1, value));
 
 export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gridRef, slotRef }) {
@@ -84,7 +85,9 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       const visible = reducedMotion.matches ? Number(maxProgress === 1 && position >= .5) : position;
       if (visible === rendered) return;
       sticky.style.setProperty('--header-collapse', visible);
-      if (visible === 1 || rendered === 1) sticky.toggleAttribute('data-header-collapsed', visible === 1);
+      if ((visible >= NAV_FADE_END) !== (rendered >= NAV_FADE_END)) {
+        sticky.toggleAttribute('data-header-nav-hidden', visible >= NAV_FADE_END);
+      }
       rendered = visible;
     }
 
@@ -258,7 +261,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       window.removeEventListener('resize', measurePage);
       window.removeEventListener('resize', measureHeader);
       sticky.style.removeProperty('--header-collapse');
-      sticky.removeAttribute('data-header-collapsed');
+      sticky.removeAttribute('data-header-nav-hidden');
       sticky.removeAttribute('data-search-compact-label');
     };
   }, [enabled, startRef, stickyRef, gridRef, slotRef]);
