@@ -166,7 +166,7 @@ export default function Footer() {
             <SocialLinks className="footer__socials" />
           </div>
 
-          <div className="footer__col">
+          <div className="footer__col footer__explore">
             <h3 className="footer__title">{translateText("Istraži")}</h3>
             <nav className="footer__nav">
               <Link to="/muski-satovi">{translateText("Muški satovi")}</Link>
@@ -177,7 +177,7 @@ export default function Footer() {
             </nav>
           </div>
 
-          <div className="footer__col">
+          <div className="footer__col footer__contact-col">
             <h3 className="footer__title">{translateText("Kontakt")}</h3>
             <ul className="footer__contact">
               <li>
@@ -217,17 +217,18 @@ export default function Footer() {
             </ul>
           </div>
 
-          <div className="footer__col">
+          <div className="footer__col footer__hours-col">
             <h3 className="footer__title">{translateText("Radno vreme")}</h3>
             <ul className="footer__hours">
               <li>
-                <span>{translateText("Pon – Pet:")}</span> 10:00 – 20:00
+                <span>{translateText("Pon – Pet:")}</span> <span className="footer__hours-value">10:00 – 20:00</span>
               </li>
               <li>
-                <span>{translateText("Subota:")}</span> 10:00 – 15:00
+                <span>{translateText("Subota:")}</span> <span className="footer__hours-value">10:00 – 15:00</span>
               </li>
               <li>
-                <span>{translateText("Nedelja:")}</span>{translateText(" Zatvoreno")}</li>
+                <span>{translateText("Nedelja:")}</span><span className="footer__hours-value">{translateText(" Zatvoreno")}</span>
+              </li>
             </ul>
           </div>
         </div>
