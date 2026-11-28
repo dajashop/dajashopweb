@@ -314,17 +314,13 @@
   }
 
   .header-sticky[data-mobile-search] {
+    --header-collapse: 0;
     --header-search-target-size: 44px;
     --header-search-row-size: calc(var(--header-search-target-size) + 10px);
-    --header-search-row-visible: var(--header-search-row-size);
-    --header-search-spacer: 0px;
-    --header-search-duration: 240ms;
-    --header-search-lift-ease: cubic-bezier(.45, 0, .28, 1);
-    --header-search-shape-ease: cubic-bezier(.7, 0, .82, .2);
-    --header-search-label-duration: 110ms;
-    --header-search-label-delay: 85ms;
-    --header-brands-duration: 220ms;
-    --header-brands-ease: cubic-bezier(.22, .8, .3, 1);
+    /* Narrow the search pill before it reaches the logo and actions. */
+    --header-search-shape: calc(var(--header-collapse) * (2 - var(--header-collapse)));
+    --header-search-lift: calc(var(--header-collapse) * var(--header-collapse));
+    --header-search-row-visible: calc(var(--header-search-row-size) * (1 - var(--header-search-lift)));
     display: block;
     position: sticky;
     top: 0;
@@ -333,10 +329,14 @@
   }
 
   .header-sticky[data-mobile-search] > .header {
+    --header-nav-collapse: var(--header-collapse);
+    --header-bottom-radius: var(--radius, 12px);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     position: relative;
     border: 0;
+    border-bottom-left-radius: var(--header-bottom-radius);
+    border-bottom-right-radius: var(--header-bottom-radius);
     background: transparent;
     box-shadow: none;
     backdrop-filter: none;
@@ -346,68 +346,41 @@
 
   /* Paint the top row independently so the brand bar can slide behind it. */
   .header-sticky[data-mobile-search] > .header::before {
+    --header-corner: calc(var(--header-bottom-radius) * clamp(0, 5 * var(--header-nav-collapse) - 4, 1));
     content: "";
     grid-area: 1 / 1;
     z-index: 1;
+    border-radius: 0 0 var(--header-corner) var(--header-corner);
     background: var(--color-surface, #f5f5f7);
-    backdrop-filter: saturate(140%) blur(8px);
-    -webkit-backdrop-filter: saturate(140%) blur(8px);
   }
 
-  .header-sticky[data-mobile-search][data-brands-settling] > .header::before {
-    transition: border-radius var(--header-brands-duration) var(--header-brands-ease);
-  }
-
-  .header-sticky[data-mobile-search][data-brands-hidden] > .header:not(:has(> .navbar :focus-visible))::before {
-    border-bottom-left-radius: inherit;
-    border-bottom-right-radius: inherit;
+  .header-sticky[data-mobile-search] > .header:has(> .navbar :focus-visible) {
+    --header-nav-collapse: 0;
   }
 
   .header-sticky[data-mobile-search] .header > .navbar {
-    --header-brands-shift: var(--header-brands-progress, 0);
     grid-area: 2 / 1;
     box-shadow: var(--shadow-1, 0 8px 30px rgba(0, 0, 0, .06));
     pointer-events: auto;
-    transform: translateY(calc(-100% * var(--header-brands-shift)));
-    opacity: clamp(0, calc(4 - 4 * var(--header-brands-shift)), 1);
+    transform: translateY(calc(-100% * var(--header-nav-collapse)));
+    opacity: calc(1 - var(--header-nav-collapse) * var(--header-nav-collapse));
   }
 
-  .header-sticky[data-mobile-search] .navbar:has(:focus-visible) {
-    --header-brands-shift: 0;
-  }
-
-  .header-sticky[data-mobile-search][data-brands-settling] .header > .navbar {
-    transition:
-      transform var(--header-brands-duration) var(--header-brands-ease),
-      opacity var(--header-brands-duration) ease-out,
-      visibility 0s;
+  .header-sticky[data-mobile-search] .navbar__wrap {
+    opacity: clamp(0, calc(1.2 - 1.8 * var(--header-nav-collapse)), 1);
   }
 
   /* Keep the brand bar in the layout to preserve scroll position. */
-  .header-sticky[data-mobile-search][data-brands-hidden] .header > .navbar:not(:has(:focus-visible)) {
+  .header-sticky[data-mobile-search][data-header-collapsed] .header > .navbar:not(:has(:focus-visible)) {
     visibility: hidden;
     pointer-events: none;
-    transition-delay: 0s, 0s, var(--header-brands-duration);
   }
 
   /* Preserve the header's footprint while its visible bottom moves. */
   .header-sticky[data-mobile-search]::after {
     content: "";
     display: block;
-    height: var(--header-search-spacer);
-    transition: height var(--header-search-duration) var(--header-search-lift-ease);
-  }
-
-  .header-sticky[data-mobile-search][data-search-collapsed] {
-    --header-search-row-visible: 0px;
-    --header-search-spacer: var(--header-search-row-size);
-    --header-search-shape-ease: cubic-bezier(.18, .8, .3, 1);
-  }
-
-  .header-sticky[data-mobile-search][data-search-instant] {
-    --header-search-duration: 0ms;
-    --header-search-label-duration: 0ms;
-    --header-search-label-delay: 0ms;
+    height: calc(var(--header-search-row-size) - var(--header-search-row-visible));
   }
 
   .header-sticky[data-mobile-search] .header__grid {
@@ -426,6 +399,7 @@
 
   .header-sticky[data-mobile-search] .header__brand {
     justify-self: start;
+    z-index: 3;
     max-width: 100%;
     height: var(--header-search-target-size);
   }
@@ -437,7 +411,6 @@
 
   .header-sticky[data-mobile-search] .header__search {
     height: var(--header-search-row-visible);
-    transition: height var(--header-search-duration) var(--header-search-lift-ease);
   }
 
   .header-sticky[data-mobile-search] .header__actions {
@@ -469,19 +442,5 @@
 
   .header-sticky[data-mobile-search] .hamburger__notification {
     right: -4px;
-  }
-}
-
-@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
-  .header-sticky[data-mobile-search] {
-    --header-search-duration: 0ms;
-    --header-search-label-duration: 0ms;
-    --header-search-label-delay: 0ms;
-    --header-brands-duration: 0ms;
-  }
-
-  .header-sticky[data-mobile-search]:not([data-brands-hidden]) .header > .navbar {
-    transform: none;
-    opacity: 1;
   }
 }
