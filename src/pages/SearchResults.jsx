@@ -1,104 +1,175 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigationType, useSearchParams } from 'react-router-dom';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Search, RefreshCw, ArrowRight, X } from 'lucide-react';
+import { useAuth, useStaffCatalogScope } from '../hooks/useAuth.js';
 import useCatalogSearch from '../hooks/useCatalogSearch.js';
+import { isAdminEmail } from '../services/dajaPlatform.js';
 import { rememberSearch } from '../services/recentSearches.js';
-import SearchResultFilters from '../components/search/SearchResultFilters.jsx';
 import { searchProductHref } from '../utils/searchProductHref.js';
+import { configuredFilterChips } from '../utils/filterConfiguration.js';
+import { applySearchFilters, clearSearchFilters, createSearchFilters, searchDepartments, searchRanges } from '../utils/searchResultFilters.js';
+import CatalogListingLayout from '../components/CatalogListingLayout.jsx';
+import CatalogListingFooter from '../components/CatalogListingFooter.jsx';
+import Breadcrumbs from '../components/Breadcrumbs.jsx';
+import { CatalogSkeleton } from '../components/LoadingSkeletons.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import SEOHead from '../components/seo/SEOHead.jsx';
-import { useAuth, useStaffCatalogScope } from '../hooks/useAuth.js';
-import { isAdminEmail } from '../services/dajaPlatform.js';
 import '../components/ProductGrid.css';
 import './SearchResults.css';
 
-const departments = [{ id: '', label: 'Sve' }, { id: 'satovi', label: 'Satovi' }, { id: 'daljinski', label: 'Daljinski' }, { id: 'baterije', label: 'Baterije' }, { id: 'naocare', label: 'Naočare' }];
-export default function SearchResults() {
-  const { t: translateText } = useStorefront();
+const sortOptions = [
+  { value: 'relevance', label: 'Relevantnost' },
+  { value: 'price_desc', label: 'Cena ↓' },
+  { value: 'price_asc', label: 'Cena ↑' },
+];
 
+export default function SearchResults() {
+  const { t, money, language } = useStorefront();
   const { user } = useAuth();
   const showStock = isAdminEmail(user?.email);
   const staffScope = useStaffCatalogScope();
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') || '').slice(0, 120);
-  const department = departments.some((item) => item.id === params.get('department')) ? params.get('department') || undefined : undefined;
-  const preferDepartment = departments.find(item => item.id === params.get('preferDepartment'))?.id || undefined;
-  const sort = ['price_asc', 'price_desc'].includes(params.get('sort')) ? params.get('sort') : 'relevance';
-  const literal = params.get('literal') === 'yes';
-  const facets = params.getAll('filter').sort().join(',');
-  const stock = params.get('stock') === 'yes';
-  const min = params.get('min') || undefined;
-  const max = params.get('max') || undefined;
-  const queryKey = JSON.stringify([q, department, preferDepartment, sort, literal, staffScope, facets, stock, min, max]);
-  const [page, setPage] = useState({ key: queryKey, cursor: undefined, items: [] });
-  const [field, setField] = useState(q);
-  const cursor = page.key === queryKey ? page.cursor : undefined;
-  const { data, loading, error, retry } = useCatalogSearch({ q, mode: 'results', department, preferDepartment, sort, cursor, literal, facets, stock, min, max });
-  const revisionChanged = Boolean(cursor && data?.revision && page.revision !== data.revision);
-  const previousItems = page.key === queryKey && !revisionChanged ? page.items : [];
-  const items = useMemo(() => [...previousItems, ...(revisionChanged ? [] : data?.items || [])].filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index), [previousItems, data, revisionChanged]);
-  useEffect(() => { setField(q); }, [q]);
+  const shown = q.trim().length >= 2;
+  const department = searchDepartments.find(item => item.id === params.get('department'))?.id;
+  const preferDepartment = searchDepartments.find(item => item.id === params.get('preferDepartment'))?.id;
+  const sort = sortOptions.find(item => item.value === params.get('sort'))?.value || 'relevance';
+  const requested = Number(params.get('page'));
+  const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 1_000_000 ? requested : 1;
+  const navigationType = useNavigationType();
+  const previousPage = useRef({ q, page });
   useEffect(() => {
-    if (page.key !== queryKey || revisionChanged) setPage({ key: queryKey, cursor: undefined, items: [] });
-  }, [page.key, queryKey, revisionChanged]);
-  function update(key, value) {
+    const last = previousPage.current;
+    previousPage.current = { q, page };
+    if (navigationType !== 'POP' && (page !== last.page || q !== last.q)) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [page, q, navigationType]);
+  const { data, loading, error, retry } = useCatalogSearch({
+    q, mode: 'results', department, preferDepartment, sort, page, literal: params.get('literal') === 'yes',
+    facets: params.getAll('filter').sort().join(','), stock: params.get('stock') === 'yes',
+    min: params.get('min') || undefined, max: params.get('max') || undefined, ranges: searchRanges(params),
+  });
+
+  // Keep the panel mounted while another page or filter choice is loading.
+  const scope = JSON.stringify([q, department, language, staffScope]);
+  const [previous, setPrevious] = useState(null);
+  useEffect(() => {
+    if (data) setPrevious({ scope, filterGroups: data.filterGroups, availableCount: data.availableCount, priceCeiling: data.priceCeiling });
+  }, [data, scope]);
+  const panel = data || (previous?.scope === scope ? previous : null);
+  const filters = useMemo(() => createSearchFilters(panel, params, t), [panel, params, t]);
+
+  function change(key, value) {
     const next = new URLSearchParams(params);
-    value ? next.set(key, value) : next.delete(key);
+    next.delete('page');
+    if (value) next.set(key, value); else next.delete(key);
     if (key === 'q') {
       next.delete('literal');
       if (value && !staffScope) rememberSearch(value);
     }
-    if (key === 'department' && value) {
-      const keep = next.getAll('filter').filter(id => id.startsWith(value + ':'));
-      next.delete('filter');
-      for (const id of keep) next.append('filter', id);
-    }
     setParams(next);
+  }
+  function changeFilters(selection) {
+    setParams(applySearchFilters(params, selection));
+  }
+  function removeChip(chip) {
+    const next = new URLSearchParams(filters.params);
+    if (chip.key.startsWith('range:')) {
+      const id = chip.key.slice(6);
+      next.delete('cf_min_' + id);
+      next.delete('cf_max_' + id);
+    } else next.delete(chip.key, chip.val);
+    changeFilters(next);
   }
   function relaxFilter(item) {
     const next = new URLSearchParams(params);
+    next.delete('page');
     if (item.parameter === 'filter') {
-      const keep = next.getAll('filter').filter(id => !item.values.includes(id));
-      next.delete('filter');
-      for (const id of keep) next.append('filter', id);
+      for (const id of item.values) next.delete('filter', id);
     } else next.delete(item.parameter);
     setParams(next);
   }
-  function submit(event) {
-    event.preventDefault();
-    const query = field.trim();
-    if (query.length >= 2) update('q', query);
+  function pageUrl(number) {
+    const next = new URLSearchParams(params);
+    if (number > 1) next.set('page', number); else next.delete('page');
+    return { pathname: '/search', search: '?' + next.toString() };
   }
-  function loadMore() { if (data?.nextCursor) setPage({ key: queryKey, items, cursor: data.nextCursor, revision: data.revision }); }
-  const shown = q.trim().length >= 2;
-  return <div className="search-results">
-    <SEOHead title={q ? translateText('Pretraga za: {query}', {query:q}) : translateText('Pretraga')} description={translateText("Pretražite modele, brendove, kolekcije i osobine proizvoda u DajaShop-u.")} noIndex />
-    <div className="search-results__breadcrumb"><Link to="/">{translateText("Početna")}</Link><span>/</span><span>{translateText("Pretraga")}</span></div>
-    <header className="search-results__heading"><div><span>{translateText("Pronađi svoj sledeći izbor")}</span><h1>{q ? translateText('Pretraga za: {query}', {query:q}) : translateText('Pretraga proizvoda')}</h1></div>
-      <form onSubmit={submit} className="search-results__form"><Search size={19} aria-hidden="true" /><input value={field} maxLength={120} onChange={(event) => setField(event.target.value)} placeholder={translateText("Model, brend ili osobine…")} aria-label={translateText("Unesi pretragu")} inputMode="search" enterKeyHint="search" /><button disabled={field.trim().length < 2} aria-label={translateText("Pretraži")}><ArrowRight size={19} /></button></form>
-    </header>
-    {shown && <div className="search-results__toolbar"><div className="search-results__departments" aria-label={translateText("Odeljenje")}>{departments.map((item) => <button key={item.id} type="button" aria-pressed={(department || '') === item.id} className={(department || '') === item.id ? 'is-active' : ''} onClick={() => update('department', item.id)}>{translateText(item.label)}</button>)}</div>
-      <label>{translateText("Sortiraj ")}<select value={sort} onChange={(event) => update('sort', event.target.value)}><option value="relevance">{translateText("Relevantnost")}</option><option value="price_asc">{translateText("Cena: niža prvo")}</option><option value="price_desc">{translateText("Cena: viša prvo")}</option></select></label></div>}
-    {shown && <SearchResultFilters key={JSON.stringify([q, department, staffScope])} data={data} params={params} onChange={setParams} departments={departments} />}
-    {data?.appliedCorrection && <div className="search-results__correction" role="status">{translateText("Prikazujemo rezultate za „")}{translateText(data.appliedCorrection.label || data.appliedCorrection.query)}“. <button type="button" onClick={()=>update('literal','yes')}>{translateText("Traži originalni unos")}</button></div>}
-    {data?.conditions?.length > 0 && <div className="search-results__recognized" aria-label={translateText("Prepoznati uslovi")}>{data.conditions.map(condition => <button type="button" key={condition.id} onClick={()=>update('q',condition.query)} aria-label={translateText(`Ukloni uslov: ${condition.label}`)}>{translateText(condition.label)}<X size={13}/></button>)}</div>}
-    <div className="search-results__status" role="status" aria-live="polite">{translateText(loading ? 'Učitavanje rezultata…' : error ? '' : data && shown ? `${data.total} proizvoda odgovara pretrazi` : 'Unesi model, brend ili osobine proizvoda. Dovoljna su dva znaka da počnemo.')}</div>
-    {error && <div className="search-results__error">{translateText("Pretraga trenutno nije dostupna.")}<button type="button" onClick={retry}><RefreshCw size={15} />{translateText(" Pokušaj ponovo")}</button></div>}
-    {!error && data?.message && <div className="search-results__empty"><p>{translateText(data.message)}</p>{data.corrections?.length > 0 && <div><span>{translateText("Da li ste mislili…?")}</span>{data.corrections.map((item) => <button key={item.query} type="button" onClick={() => update('q', item.query)}>{translateText(item.label)}</button>)}</div>}</div>}
-    {data?.total === 0 && Boolean(data.relaxations?.length || data.filterRelaxations?.length) &&
-      <div className="search-results__recognized">
-        {data.relaxations?.map(item => <button key={item.query} type="button" onClick={() => update('q', item.query)}>
-          {translateText('Ukloni uslov „{label}“', { label: translateText(item.label) })} ({item.count})
-        </button>)}
-        {data.filterRelaxations?.map(item => <button key={item.parameter + item.values.join(',')} type="button" onClick={() => relaxFilter(item)}>
-          {translateText('Ukloni filter „{label}“', { label: translateText(item.label) })} ({item.count})
-        </button>)}
+  const visibleChips = configuredFilterChips(filters.params, filters.configuration, { t, money });
+  const selectedOptions = new Set(visibleChips.map(chip => chip.val));
+  const chips = visibleChips
+    .map(chip => ({ id: chip.key + ':' + chip.val, label: chip.label, remove: () => removeChip(chip) }));
+  // Old URLs may reference a filter removed from the published configuration.
+  for (const id of params.getAll('filter')) {
+    if (!data || selectedOptions.has(id)) continue;
+    chips.push({ id: 'unavailable:' + id, label: t('Nedostupan filter'), remove: () => relaxFilter({ parameter: 'filter', values: [id] }) });
+  }
+  const manualCount = chips.length;
+  const hasManualFilters = manualCount > 0 || Boolean(searchRanges(params));
+  const clear = () => setParams(clearSearchFilters(params));
+  for (const condition of data?.conditions || []) {
+    chips.push({ id: 'query:' + condition.id, label: t(condition.label), remove: () => change('q', condition.query) });
+  }
+
+  function cards(products, reasons) {
+    return <div className="product-grid">{products.map((product, index) => {
+      const card = <ProductCard key={product.id} p={product} priority={!reasons && index < 4}
+        productHref={searchProductHref(product)} showPurchase={product.isVisible !== false} />;
+      if (!showStock && !reasons) return card;
+      return <div key={product.id}>{card}
+        {showStock && <small className={product.inStock ? 'text-emerald-700' : 'text-neutral-500'}>{t(product.inStock ? 'Na stanju' : 'Nema na stanju')}</small>}
+        {reasons && <p className="catalog__description">{t(reasons[index])}</p>}
+      </div>;
+    })}</div>;
+  }
+
+  const title = shown ? t('Pretraga za: {query}', { query: q }) : t('Pretraga');
+  const summary = loading ? t('Učitavanje proizvoda…') : data ? t('Ukupno {total} proizvoda', { total: data.total }) : '';
+  const trail = [{ label: 'Pretraga', href: pageUrl(1) }];
+  return <div className="catalog-page search-listing">
+    <SEOHead title={title} description={t('Pretražite modele, brendove, kolekcije i osobine proizvoda u DajaShop-u.')} noIndex />
+    {!shown ? <>
+      <Breadcrumbs trail={trail} />
+      <h1 className="catalog__title text-2xl font-bold text-text">{title}</h1>
+      <p className="catalog__description">{t('Unesi model, brend ili osobine proizvoda. Dovoljna su dva znaka da počnemo.')}</p>
+    </> : <CatalogListingLayout
+      title={title} trail={trail} chips={chips}
+      onClear={hasManualFilters ? clear : undefined} clearLabel="Ukloni sve filtere"
+      summary={<span role="status">{summary}</span>} sort={sort} sortOptions={sortOptions} onSort={value => change('sort', value)}
+      filterProps={{ ...filters, department, onParams: changeFilters, facetsPending: loading, configurationLoading: loading && !panel }}
+      filterCount={manualCount} scrollKey={params.toString()}
+      notice={data?.appliedCorrection && <p className="catalog__description" role="status">
+        {t('Prikazujemo rezultate za „{query}“.', { query: data.appliedCorrection.label || data.appliedCorrection.query })}{' '}
+        <button type="button" className="underline" onClick={() => change('literal', 'yes')}>{t('Traži originalni unos')}</button>
+      </p>}
+    >
+      {loading && <CatalogSkeleton square={department === 'naocare'} />}
+      {error && <div className="search-listing__message" role="alert"><p>{t('Pretraga trenutno nije dostupna.')}</p>
+        <button type="button" className="underline" onClick={retry}>{t('Pokušaj ponovo')}</button>
       </div>}
-    {items.length > 0 && <div className="product-grid">{items.map((product) => <div className="search-results__card" key={product.id}><ProductCard p={product} productHref={searchProductHref(product)} showPurchase={product.isVisible !== false} />{showStock && <span className={`search-results__stock ${product.inStock ? 'is-available' : ''}`}>{translateText(product.inStock ? 'Na stanju' : 'Nema na stanju')}</span>}</div>)}</div>}
-    {!loading && !error && data?.similar?.length > 0 && <section className="search-results__similar"><h2>{translateText("Slični rezultati")}</h2><p>{translateText("Ovi proizvodi odstupaju od jednog uslova. Razlika je označena uz svaki proizvod.")}</p><div className="product-grid">{data.similar.map(({product,reason})=><div className="search-results__card" key={product.id}><ProductCard p={product} productHref={searchProductHref(product)} showPurchase={product.isVisible !== false}/><span className="search-results__difference">{translateText(reason)}</span></div>)}</div></section>}
-    {data?.nextCursor && <button type="button" className="search-results__more" disabled={loading} onClick={loadMore}>{translateText("Prikaži još proizvoda")}</button>}
-    {loading && previousItems.length > 0 && <div className="search-results__status">{translateText("Učitavanje narednih proizvoda…")}</div>}
-    {shown && !loading && !error && data?.total === 0 && data?.recommendations?.length > 0 && !items.length && <section className="search-results__recommendations"><h2>{translateText("Možda će vam se svideti")}</h2><div className="product-grid">{data.recommendations.map((product) => <div className="search-results__card" key={product.id}><ProductCard p={product} productHref={searchProductHref(product)} />{showStock && <span className={`search-results__stock ${product.inStock ? 'is-available' : ''}`}>{translateText(product.inStock ? 'Na stanju' : 'Nema na stanju')}</span>}</div>)}</div></section>}
+      {data?.message && <div className="search-listing__message">
+        <p>{t(data.message)}</p>
+        {data.corrections?.length > 0 && <p>{t('Da li ste mislili…?')}</p>}
+        {data.corrections?.map(item => <button className="catalog__pill" type="button" key={item.query} onClick={() => change('q', item.query)}>{t(item.label)}</button>)}
+        {data.relaxations?.map(item => <button className="catalog__pill" type="button" key={item.query} onClick={() => change('q', item.query)}>
+          {t('Ukloni uslov „{label}“', { label: t(item.label) })} ({item.count})
+        </button>)}
+        {data.filterRelaxations?.map(item => <button className="catalog__pill" type="button" key={item.parameter + item.values.join(',')} onClick={() => relaxFilter(item)}>
+          {t('Ukloni filter „{label}“', { label: t(item.label) })} ({item.count})
+        </button>)}
+        {hasManualFilters && <button type="button" className="catalog__pill catalog__pill--danger" onClick={clear}>{t('Ukloni sve filtere')}</button>}
+      </div>}
+      {data?.items?.length > 0 && <div className="catalog__cards">{cards(data.items)}</div>}
+      {data?.total > 0 && <CatalogListingFooter page={data.page || 1} total={data.total} perPage={data.perPage || 32} count={data.items.length} getPageUrl={pageUrl} />}
+      {data?.similar?.length > 0 && <section className="mt-8">
+        <h2 className="text-xl font-bold">{t('Slični rezultati')}</h2>
+        <p className="catalog__description">{t('Ovi proizvodi odstupaju od jednog uslova. Razlika je označena uz svaki proizvod.')}</p>
+        {cards(data.similar.map(item => item.product), data.similar.map(item => item.reason))}
+      </section>}
+      {data?.total === 0 && data.recommendations?.length > 0 && <section className="mt-8">
+        <h2 className="mb-4 text-xl font-bold">{t('Možda će vam se svideti')}</h2>
+        {cards(data.recommendations)}
+      </section>}
+    </CatalogListingLayout>}
   </div>;
 }

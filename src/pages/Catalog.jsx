@@ -1,22 +1,19 @@
 import { catalogLanding } from '../data/catalogLandings.js';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import './Catalog.css';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useNavigationType, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { CatalogPreparationContext } from '../context/CatalogPreparation.jsx';
 import { backgroundCatalogAllowed, prepareCatalogRoutes } from '../services/catalogPreparation.js';
 import { CatalogParamsContext } from '../context/CatalogParams.jsx';
 import { catalogUrl, decodeCatalogParams, filterUrlEntries, urlSlug, brandDisplayName } from '../utils/catalogUrls.js';
 import { motion } from 'framer-motion';
-import { Loader2, AlertTriangle, ArrowLeft, X } from 'lucide-react';
+import { Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 
 // Komponente
-import Breadcrumbs from '../components/Breadcrumbs.jsx';
+import CatalogListingLayout from '../components/CatalogListingLayout.jsx';
 import ProductGrid from '../components/ProductGrid.jsx';
 import { CatalogSkeleton } from '../components/LoadingSkeletons.jsx';
-import Filters from '../components/Filters.jsx';
-import Pagination from '../components/Pagination.jsx';
-import FilterDrawer from '../components/FilterDrawer.jsx';
+import CatalogListingFooter from '../components/CatalogListingFooter.jsx';
 import SEOHead from '../components/seo/SEOHead.jsx';
 import BreadcrumbJsonLd from '../components/seo/BreadcrumbJsonLd.jsx';
 import { seoConfig } from '../config/seo.js';
@@ -92,9 +89,7 @@ function brandDescription(name) {
 }
 
 export default function Catalog({ department = 'satovi', seo }) {
-  const { t: translateText, money, locale } = useStorefront();
-  const [filterEndSlot, setFilterEndSlot] = useState(null);
-  const filterEndMarker = useRef(null);
+  const { t: translateText, money } = useStorefront();
 
   const { user, staffReady } = useAuth();
   const includeHiddenForAdmin = Boolean(staffReady && isAdminEmail(user?.email));
@@ -320,10 +315,6 @@ export default function Catalog({ department = 'satovi', seo }) {
   // Describe the loaded cards, including while another page is being fetched.
   const displayedPage = listing.data?.page || 1;
   const displayedPerPage = listing.data?.perPage || PER_PAGE;
-  const firstDisplayed = itemsToShow.length ? (displayedPage - 1) * displayedPerPage + 1 : 0;
-  const lastDisplayed = itemsToShow.length ? firstDisplayed + itemsToShow.length - 1 : 0;
-  const countFormatter = new Intl.NumberFormat(locale);
-
   const renderContent = () => {
     const pending = !err && (loading || listing.displayingPrevious || (!listing.data && filterConfigurationLoading));
     if (pending && !itemsToShow.length) return <CatalogSkeleton square={department === 'naocare'} />;
@@ -365,22 +356,8 @@ export default function Catalog({ department = 'satovi', seo }) {
           <div style={pending ? { visibility: 'hidden' } : undefined} inert={pending || undefined} aria-hidden={pending || undefined}><ProductGrid items={itemsToShow} /></div>
           {pending && <div className="catalog__cards-skeleton"><CatalogSkeleton square={department === 'naocare'} products={departmentItems} /></div>}
         </div>
-        <div className="catalog__footer" data-catalog-page-end hidden={pending}>
-          <div className="catalog__pagination">
-            <Pagination
-              page={page}
-              total={totalCount}
-              perPage={PER_PAGE}
-              getPageUrl={getPageUrl}
-            />
-          </div>
-          <p className="catalog__page-count">{translateText('Prikazano {from}–{to} od ukupno {total} proizvoda · {count} na stranici', {
-            from: countFormatter.format(firstDisplayed),
-            to: countFormatter.format(lastDisplayed),
-            total: countFormatter.format(totalCount),
-            count: countFormatter.format(itemsToShow.length),
-          })}</p>
-        </div>
+        <CatalogListingFooter page={page} total={totalCount} perPage={PER_PAGE} count={itemsToShow.length}
+          offset={(displayedPage - 1) * displayedPerPage} getPageUrl={getPageUrl} hidden={pending} />
       </>
     );
   };
@@ -408,93 +385,32 @@ export default function Catalog({ department = 'satovi', seo }) {
         ]}
       />
 
-      <div className="catalog-layout lg:grid lg:grid-cols-[260px_1fr] lg:gap-8 items-start">
-        <aside className="sidebar-filters hidden lg:block sticky top-24">
-          <Filters department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
-        </aside>
-
-        <main className="catalog-main min-w-0">
-          <div className="mb-3 lg:mb-6">
-            <div className="flex justify-between items-center mb-4 gap-4 flex-wrap">
-              <Breadcrumbs
-                trail={[
-                  {
-                    label: landing ? landing.title : brandName ? `${brandName} satovi` : TITLES[department] || department,
-                    href: activeSeo.path,
-                  },
-                ]}
-              />
-            </div>
-
-            <div className="catalog__toprow mt-4 pb-4 border-b border-(--color-border) relative min-h-[40px]">
-              <div className="flex flex-wrap items-center gap-2 flex-1">
-                <h1 className="catalog__title text-2xl font-bold text-text mr-2 whitespace-nowrap">{translateText(catalogTitle)}</h1>
-
-                {activeFilters.length === 0 && (
-                  <span className="catalog__pill catalog__pill--ghost">{translateText("Svi proizvodi")}</span>
-                )}
-
-                {activeFilters.map((f, idx) => (
-                  <button
-                    key={`${f.key}-${f.val}-${idx}`}
-                    onClick={() => removeFilter(f.key, f.val)}
-                    className="catalog__pill"
-                    title={translateText("Ukloni filter")}
-                  >
-                    {translateText(f.label)}
-                    <X size={13} className="catalog__pill-x" />
-                  </button>
-                ))}
-
-                {activeFilters.length > 0 && (
-                  <button
-                    onClick={clearAllFilters}
-                    className="catalog__pill catalog__pill--danger"
-                  >{translateText("Obriši sve")}</button>
-                )}
-              </div>
-
-            </div>
-
-            <p className="catalog__description">{translateText(catalogDescription)}</p>
-
-            {listing.data?.staffUnavailable && <p role="status" className="mb-3 text-sm text-neutral-500">
+      <CatalogListingLayout
+        trail={[{ label: landing ? landing.title : brandName ? `${brandName} satovi` : TITLES[department] || department, href: activeSeo.path }]}
+        title={translateText(catalogTitle)}
+        chips={activeFilters.map((filter, i) => ({
+          id: `${filter.key}-${filter.val}-${i}`, label: translateText(filter.label),
+          remove: () => removeFilter(filter.key, filter.val),
+        }))}
+        onClear={activeFilters.length ? clearAllFilters : undefined}
+        description={translateText(catalogDescription)}
+        notice={listing.data?.staffUnavailable && <p role="status" className="mb-3 text-sm text-neutral-500">
               {translateText('Administratorski prikaz je privremeno ograničen. Prikazani su javni proizvodi.')}{' '}
               <button type="button" className="underline" onClick={listing.retry}>{translateText('Pokušaj ponovo')}</button>
             </p>}
-            <div className="catalog__subrow">
-              <div className="catalog__showing">
+        summary={<>
                 {translateText(listing.displayingPrevious ? (err ? 'Novi rezultati trenutno nisu dostupni' : 'Učitavanje novih rezultata…') : listing.data ? `Ukupno ${totalCount} proizvoda` : 'Učitavanje proizvoda…')}
                 {listing.updating && <span className="ml-2 inline-flex items-center gap-1 text-neutral-500" role="status"><Loader2 size={14} className="animate-spin" />{translateText(" Osvežavanje…")}</span>}
                 {includeHiddenForAdmin && listing.data && !listing.data.staffUnavailable && (
                   <span className="ml-2 text-neutral-500">{translateText("· Sakriveno ")}{translateText(hiddenCount)}
                   </span>
                 )}
-              </div>
-              <div className="catalog__sort-block">
-                <span className="catalog__sort-label">{translateText("Sortiraj")}</span>
-                <div className="catalog__sort relative">
-                  <select
-                    value={sortParam}
-                    onChange={(e) => handleSortChange(e.target.value)}
-                    className="catalog__sort-select text-sm font-semibold text-text bg-white border border-(--color-border) rounded-full pl-3 pr-9 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.05)] hover:-translate-y-[1px] transition-transform duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    aria-label={translateText("Sortiraj")}
-                  >
-                    {SORT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {translateText(opt.label)}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="catalog__sort-chevron" aria-hidden="true">▾</span>
-                </div>
-              </div>
-            </div>
-            <div className="catalog-mobile-trigger">
-              <FilterDrawer endSlot={filterEndSlot} endMarker={filterEndMarker} scrollKey={scrollKey} department={department} products={departmentItems} configuration={filterConfiguration} serverFacets={facets} facetsPending={listing.displayingPrevious || loading} configurationLoading={filterConfigurationLoading} configurationError={filterConfigurationError} />
-            </div>
-          </div>
-
+        </>}
+        sort={sortParam} sortOptions={SORT_OPTIONS} onSort={handleSortChange}
+        filterProps={{ department, products: departmentItems, configuration: filterConfiguration, serverFacets: facets,
+          facetsPending: listing.displayingPrevious || loading, configurationLoading: filterConfigurationLoading, configurationError: filterConfigurationError }}
+        scrollKey={scrollKey}
+      >
           <motion.div
             data-catalog-listing
             data-listing-key={includeHiddenForAdmin ? `admin:${requestKey}` : requestKey}
@@ -506,10 +422,7 @@ export default function Catalog({ department = 'satovi', seo }) {
           >
             {translateText(renderContent())}
           </motion.div>
-          <div ref={filterEndMarker} className="catalog-filter-end" aria-hidden="true" />
-          <div ref={setFilterEndSlot} className="catalog-filter-dock" />
-        </main>
-      </div>
+      </CatalogListingLayout>
     </motion.div></CatalogParamsContext.Provider></CatalogPreparationContext.Provider>
   );
 }

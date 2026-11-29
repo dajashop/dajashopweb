@@ -75,11 +75,12 @@ function useHeaderOffset(active) {
   }, [active]);
 }
 
-export default function FilterDrawer({ className = '', endSlot, endMarker, scrollKey, products, department, fixedGender, configuration, serverFacets, facetsPending = false, configurationLoading, configurationError }) {
+export default function FilterDrawer({ className = '', endSlot, endMarker, scrollKey, count, department, ...filterProps }) {
   const { t: translateText } = useStorefront();
 
   const [open, setOpen] = useState(false);
-  const activeCount = useActiveCount();
+  const urlCount = useActiveCount();
+  const activeCount = count ?? urlCount;
 
   const topRef = useRef(null);
   const floatingRef = useRef(null);
@@ -191,8 +192,7 @@ export default function FilterDrawer({ className = '', endSlot, endMarker, scrol
             </div>
 
             <div className={`fd-content${department === 'daljinski' ? ' fd-content--remote' : ''}`}>
-              {/* PROSLEĐUJEMO onClose funkciju */}
-              <Filters department={department} products={products} fixedGender={fixedGender} configuration={configuration} serverFacets={serverFacets} facetsPending={facetsPending} configurationLoading={configurationLoading} configurationError={configurationError} onClose={() => setOpen(false)} />
+              <Filters department={department} {...filterProps} onClose={() => setOpen(false)} />
             </div>
           </div>
         </div>
