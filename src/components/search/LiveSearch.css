@@ -109,3 +109,30 @@ html.mobile-search-open #root { visibility: hidden; }
 .live-search__matches.is-updating .live-search__product-grid { opacity: .6; }
 .live-search__product-grid { transition: opacity 120ms ease; }
 @media (prefers-reduced-motion: reduce) { .live-search__product-grid { transition: none; } }
+
+.search-start__heading,.search-start__recent,.search-start__shortcuts a,.search-start__recent button,.search-scope {
+  display:flex; align-items:center; gap:10px;
+}
+.search-start__heading,.search-start__recent,.search-start__shortcuts a { justify-content:space-between; }
+.search-start h3,.search-matches h3 { margin:0; font-size:13px; }
+.search-start button,.search-scope button,.search-matches .live-search__feedback button {
+  border:0; background:transparent; color:inherit; cursor:pointer; font:inherit; padding:8px 6px;
+}
+.search-start__heading button,.search-scope button { text-decoration:underline; text-underline-offset:3px; }
+.search-start__recent { border-bottom:1px solid #eee; }
+.search-start__recent button { min-height:42px; }
+.search-start__recent button:first-child { flex:1; text-align:left; }
+.search-start__shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.search-start__shortcuts a { padding:12px; border:1px solid #ddd; border-radius:8px; color:inherit; text-decoration:none; }
+.search-scope { flex-wrap:wrap; padding:5px 20px; border-bottom:1px solid #eee; font-size:13px; }
+.search-matches { display:flex; flex-direction:column; gap:14px; }
+.search-matches__suggestions { display:flex; gap:20px; }
+.search-matches__suggestions:empty { display:none; }
+.search-matches__suggestions section { min-width:0; flex:1; }
+.search-matches [aria-selected=true], .search-start [aria-selected=true] { outline:2px solid currentColor; outline-offset:-2px; }
+.live-search--mobile .search-matches .live-search__product-grid { display:flex; flex-direction:column; gap:3px; }
+.live-search--mobile .search-matches .live-search__product { flex-direction:row; align-items:center; gap:12px; border:0; border-bottom:1px solid #eee; border-radius:0; padding:6px 0; }
+.live-search--mobile .search-matches .live-search__thumbnail { width:48px; height:48px; flex:none; }
+.live-search--mobile .search-matches .live-search__product-info { display:grid; grid-template-columns:minmax(0,1fr) auto; flex:1; gap:2px 8px; }
+.live-search--mobile .search-matches .live-search__product-info small { grid-column:1/-1; }
+.live-search--mobile .search-matches__suggestions { flex-direction:column; gap:10px; }

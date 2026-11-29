@@ -95,11 +95,11 @@ export async function removeImagesByPaths() {
   return undefined;
 }
 
-export const productResourceKey = (slug, staffScope) => `product:${staffScope ? `staff:${staffScope}` : 'public'}:${slug}`;
-export const cachedProductBySlug = (slug, staffScope) => cachedResource(productResourceKey(slug, staffScope), true);
-export function fetchProductBySlug(slug, { staffScope, includeHiddenForAdmin = false, signal, force = false } = {}) {
-  return requestResource(productResourceKey(slug, staffScope),
-    requestSignal => loadProductBySlug(slug, staffScope, includeHiddenForAdmin, requestSignal, force), { signal, force });
+export const productResourceKey = (slug, staffScope, variant) => `product:${staffScope ? `staff:${staffScope}` : 'public'}${variant ? ':' + variant : ''}:${slug}`;
+export const cachedProductBySlug = (slug, staffScope, variant) => cachedResource(productResourceKey(slug, staffScope, variant), true);
+export function fetchProductBySlug(slug, { variant, staffScope, includeHiddenForAdmin = false, signal, force = false } = {}) {
+  return requestResource(productResourceKey(slug, staffScope, variant),
+    requestSignal => loadProductBySlug(slug, staffScope, includeHiddenForAdmin, requestSignal, force, variant), { signal, force });
 }
 const prefetches = new Map();
 export function prefetchProduct(slug, { image = false } = {}) {
@@ -153,23 +153,24 @@ export async function prepareProductVariant(slug, { signal } = {}) {
   }
   return product;
 }
-async function loadProductBySlug(slug, staffScope, includeHiddenForAdmin, signal, refresh) {
+async function loadProductBySlug(slug, staffScope, includeHiddenForAdmin, signal, refresh, variant) {
   let publicProduct = null;
   try {
-    publicProduct = await catalogApi.getProductBySlug(slug, { signal, refresh });
+    publicProduct = await catalogApi.getProductBySlug(slug, { signal, refresh, variant });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     if (error.status !== 404 && !allowMockFallback) {
       console.error('Error fetching product:', error);
       throw error;
     }
+    if (variant && error.status !== 404) throw error;
     if (error.status !== 404 && allowMockFallback)
       return mockProducts.find((product) => product.slug === slug) || null;
   }
   if (publicProduct?.id || publicProduct?.redirectTo) return publicProduct;
-  if (includeHiddenForAdmin) return adminCatalogApi.getProductBySlug(slug, signal);
+  if (includeHiddenForAdmin && !variant) return adminCatalogApi.getProductBySlug(slug, signal);
   if (staffScope) {
-    try { return await catalogApi.staffWatchBySlug(slug, signal); }
+    try { return await catalogApi.staffWatchBySlug(slug, signal, variant); }
     catch (error) { if (error.status !== 401 && error.status !== 403) throw error; }
   }
   return publicProduct;

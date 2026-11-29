@@ -28,7 +28,7 @@ const slideVariants = {
 const swipeConfidenceThreshold = 10000;
 const swipePower = (offset, velocity) => Math.abs(offset) * velocity;
 
-function ProductCard({ p, priority = false, blankImage = false, showPurchase = true }) {
+function ProductCard({ p, priority = false, blankImage = false, showPurchase = true, productHref }) {
   const { t: translateText, money } = useStorefront();
 
   const isEyewear = p.department === 'naocare';
@@ -330,7 +330,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
             className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
           >
             <Link
-              to={`/product/${p.slug}`}
+              to={productHref || `/product/${p.slug}`}
               className="block w-full h-full"
               draggable={false}
             >
@@ -447,7 +447,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
 
           <div className="product-card__name font-bold text-lg text-zinc-800 mb-1 leading-tight">
             <Link
-              to={`/product/${p.slug}`}
+              to={productHref || `/product/${p.slug}`}
               className="hover:text-blue-600 transition-colors"
             >
               {translateText(p.name)}
