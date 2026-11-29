@@ -192,7 +192,9 @@
 .flow-save-notice:first-child { margin-top: 0; }
 .flow-save-notice[role="alert"] { color: #9d241c; }
 @media (min-width: 1024px) {
-  .flow-summary, .flow-confirmation .flow-left { margin-top: 72px; }
+  .checkout-flow:not(.flow-confirmation) .flow-summary { margin-top: 72px; }
+  .flow-confirmation .flow-layout { padding-top: 72px; }
+  .flow-received .flow-summary { position: static; }
 }
 @media(max-width:1023px) { .checkout-flow { padding-bottom:24px; } .app-checkout > main { padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)) !important; } }
 
