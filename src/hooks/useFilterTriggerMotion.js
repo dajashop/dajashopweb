@@ -2,8 +2,21 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const SLOP = 5;
+const SCROLL_IDLE_MS = 140;
 const clamp = n => Math.min(1, Math.max(0, n));
 const translate = (x, y = 0) => (x || y) ? `translate3d(${x}px, ${y}px, 0)` : 'none';
+
+function drag(progress, delta) {
+  const next = clamp(progress + delta);
+  if (delta > 0 && progress <= 0.5 && next >= 0.5) return 1;
+  if (delta < 0 && progress >= 0.5 && next <= 0.5) return 0;
+  return next;
+}
+
+function distanceAlong(start, progress) {
+  const destination = start.direction > 0 ? 1 : 0;
+  return clamp((progress - start.progress) / (destination - start.progress));
+}
 
 // The surface and the label are translated separately so type and corners keep their shape.
 function transforms(offsetY, inset) {
@@ -35,9 +48,12 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     let owner = home;
     let animations = [];
     let applied = [];
-    let layout, acceptedY, frame, pinY, launch;
+    let layout, acceptedY, frame, pinY, launch, dockDrag;
     let departure = 0;
     let landing = 0;
+    let touching = false;
+    let releasedZone = null;
+    let idleTimer;
     let dirty = true;
     let pinDirty = true;
     let reset = true;
@@ -57,7 +73,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         (departure > 0 && departure < 1 || landing > 0 && landing < 1);
       let from;
       if (changed) {
-        const old = !instant && bounds(owner);
+        const old = !instant && duration && bounds(owner);
         const focused = document.activeElement === owner.button;
         cancel();
         owner.clip.removeAttribute('data-moving');
@@ -114,7 +130,31 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     }
 
     function queue() {
-      if (frame == null && mobile.matches && !locked) frame = window.requestAnimationFrame(update);
+      if (frame == null && mobile.matches && !locked) frame = window.requestAnimationFrame(() => update());
+    }
+    function settle(onLift = false) {
+      window.clearTimeout(idleTimer);
+      if (touching || locked || !mobile.matches) return;
+      // Include the final scroll sample even when touchend precedes the queued frame.
+      if (frame != null) window.cancelAnimationFrame(frame);
+      update(true);
+      if (!onLift) releasedZone = null;
+    }
+    function scrollEnd() {
+      settle();
+    }
+    function newInput() {
+      releasedZone = null;
+    }
+    function touchStart() {
+      newInput();
+      window.clearTimeout(idleTimer);
+      touching = true;
+    }
+    function touchEnd(event) {
+      if (!touching || event.touches.length) return;
+      touching = false;
+      settle(true);
     }
     function scroll() {
       if (!mobile.matches || locked) return;
@@ -124,9 +164,13 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         return;
       }
       queue();
+      if (!touching) {
+        window.clearTimeout(idleTimer);
+        idleTimer = window.setTimeout(settle, SCROLL_IDLE_MS);
+      }
     }
 
-    function update() {
+    function update(released = false) {
       frame = null;
       if (!mobile.matches || locked || home.button.getAttribute('aria-expanded') === 'true') return;
       const resized = dirty;
@@ -155,57 +199,70 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const oldDeparture = departure;
       const oldLanding = landing;
       let duration = 0;
+      const zone = upper > 0 && upper < 1 ? 'upper' : lower > 0 && lower < 1 ? 'lower' : null;
+      if (releasedZone !== zone) releasedZone = null;
 
       if (instant) {
         departure = Number(!short && upper >= 0.5);
         landing = Number(lower >= 0.5);
-        launch = undefined;
       } else {
-        if (upper === 0 || upperDelta < 0) {
-          // One direct return to the inline control as soon as upward intent is clear.
-          departure = 0;
-          launch = undefined;
-        } else if (upper === 1) {
-          departure = 1;
-        } else if (upperDelta > 0 && departure < 1) {
-          if (!launch) {
+        if (upper === 0 || upper === 1) {
+          departure = upper;
+        } else if (releasedZone !== 'upper' && upperDelta &&
+            (upperDelta > 0 ? departure < 1 : departure > 0)) {
+          const direction = Math.sign(upperDelta);
+          if (launch?.direction !== direction) {
             const visible = bounds(owner);
-            departure = loss ? clamp((layout.width - visible.width) / loss) : 0;
-            launch = { top: visible.top, progress: departure };
+            launch = { ...visible, progress: departure, direction };
           }
-          departure = clamp(departure + upperDelta);
-          if (departure >= 0.5) departure = 1;
+          departure = drag(departure, upperDelta);
+        }
+        if (lower === 0 || lower === 1) landing = lower;
+        else if (releasedZone !== 'lower' && lowerDelta &&
+            (lowerDelta > 0 ? landing < 1 : landing > 0)) {
+          const direction = Math.sign(lowerDelta);
+          if (dockDrag?.direction !== direction) {
+            const width = owner === end ? bounds(end).width : layout.compact + loss * landing;
+            dockDrag = { width, progress: landing, direction };
+          }
+          landing = drag(landing, lowerDelta);
+        }
+        if (released) {
+          departure = Math.round(departure);
+          landing = Math.round(landing);
+          // Momentum from this touch must not reopen the transition we just settled.
+          releasedZone = zone;
         }
         if (oldDeparture !== departure && (departure === 0 || departure === 1)) {
           duration = departure === 0 ? 165 : 215;
-          launch = undefined;
-        }
-
-        if (lower === 0 || lower === 1) landing = lower;
-        else if (lowerDelta) {
-          // Sample an interrupted native tween only when input reverses it.
-          if (owner === end && animations.length && loss &&
-              ((landing === 1 && lowerDelta < 0) || (landing === 0 && lowerDelta > 0))) {
-            landing = clamp((bounds(end).width - layout.compact) / loss);
-          }
-          const before = landing;
-          landing = clamp(landing + lowerDelta);
-          if (before < 0.5 && landing >= 0.5) landing = 1;
-          if (before > 0.5 && landing <= 0.5) landing = 0;
         }
         if (owner === end && landing !== oldLanding && (landing === 0 || landing === 1)) duration = 245;
       }
 
+      // Logical progress decides the midpoint. The sampled geometry only controls
+      // how the new drag continues visually when a previous snap is interrupted.
+      if (departure === 0 || departure === 1) launch = undefined;
+      if (landing === 0 || landing === 1) dockDrag = undefined;
       if (departure === 1) {
-        paint(end, 0, loss * (1 - landing), duration, instant);
+        let width = layout.compact + loss * landing;
+        if (dockDrag) {
+          const destination = dockDrag.direction > 0 ? layout.width : layout.compact;
+          width = dockDrag.width + (destination - dockDrag.width) * distanceAlong(dockDrag, landing);
+        }
+        paint(end, 0, Math.max(0, layout.width - width), duration, instant);
       } else {
         let offset = 0;
+        let inset = 0;
         if (departure > 0 && launch) {
-          const fraction = clamp((departure - launch.progress) / Math.max(0.001, 1 - launch.progress));
-          const screen = launch.top + (pinY - launch.top) * fraction;
+          const outward = launch.direction > 0;
+          const fraction = distanceAlong(launch, departure);
+          const destination = outward ? pinY : layout.top - y;
+          const screen = launch.top + (destination - launch.top) * fraction;
           offset = Math.max(0, screen - (layout.top - raw));
+          const targetWidth = outward ? layout.compact : layout.width;
+          inset = Math.max(0, layout.width - (launch.width + (targetWidth - launch.width) * fraction));
         }
-        paint(home, offset, loss * departure, duration, instant);
+        paint(home, offset, inset, duration, instant);
       }
 
       // Outside the two gesture ranges, scrolling and settling need no JS frames.
@@ -222,6 +279,8 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     function invalidate() { dirty = pinDirty = true; queue(); }
     function viewportMoved() { pinDirty = true; queue(); }
     function restore() {
+      newInput();
+      window.clearTimeout(idleTimer);
       reset = true;
       if (!mobile.matches) paint(home, 0, 0, 0, true);
       invalidate();
@@ -245,6 +304,12 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       else media.addListener(restore);
     }
     window.addEventListener('scroll', scroll, { passive: true });
+    window.addEventListener('touchstart', touchStart, { passive: true, capture: true });
+    window.addEventListener('touchend', touchEnd, { passive: true, capture: true });
+    window.addEventListener('touchcancel', touchEnd, { passive: true, capture: true });
+    window.addEventListener('wheel', newInput, { passive: true });
+    window.addEventListener('keydown', newInput);
+    document.addEventListener('scrollend', scrollEnd);
     window.addEventListener('resize', sizes ? viewportMoved : invalidate);
     window.addEventListener('pageshow', restore);
     viewport?.addEventListener('resize', viewportMoved);
@@ -254,6 +319,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     restore();
     return () => {
       restoreEntry.current = null;
+      window.clearTimeout(idleTimer);
       if (frame != null) window.cancelAnimationFrame(frame);
       cancel();
       sizes?.disconnect();
@@ -265,6 +331,12 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         else media.removeListener(restore);
       }
       window.removeEventListener('scroll', scroll);
+      window.removeEventListener('touchstart', touchStart, true);
+      window.removeEventListener('touchend', touchEnd, true);
+      window.removeEventListener('touchcancel', touchEnd, true);
+      window.removeEventListener('wheel', newInput);
+      window.removeEventListener('keydown', newInput);
+      document.removeEventListener('scrollend', scrollEnd);
       window.removeEventListener('resize', sizes ? viewportMoved : invalidate);
       window.removeEventListener('pageshow', restore);
       viewport?.removeEventListener('resize', viewportMoved);
