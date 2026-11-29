@@ -190,10 +190,10 @@
   pointer-events: auto;
 }
 @media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
-  :is(.fd-origin, .catalog-filter-dock)[data-moving],
-  [data-moving] > .fd-trigger, [data-moving] .fd-trigger-content { will-change: transform; }
-  [data-following] > .fd-trigger, [data-following] .fd-trigger-content {
-    transition: transform 24ms linear;
+  :is(.fd-origin, .catalog-filter-dock),
+  :is(.fd-origin, .catalog-filter-dock) > .fd-trigger,
+  :is(.fd-origin, .catalog-filter-dock) .fd-trigger-content {
+    will-change: transform;
   }
 }
 .fd-floating-anchor {

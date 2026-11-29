@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { advanceScrollMotion } from '../utils/scrollMotion.js';
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const SLOP = 5;
@@ -13,24 +14,22 @@ function drag(progress, delta) {
   return next;
 }
 
-function distanceAlong(start, progress) {
-  const destination = start.direction > 0 ? 1 : 0;
-  return clamp((progress - start.progress) / (destination - start.progress));
-}
-
-// The surface and the label are translated separately so type and corners keep their shape.
-function transforms(offsetY, inset) {
-  return [translate(0, offsetY), translate(inset), translate(-inset / 2)];
+function follow(motion, target, now, rate, instant) {
+  const before = motion.position;
+  if (!instant && before !== target) {
+    advanceScrollMotion(motion, target, now, rate);
+    const remaining = target - motion.position;
+    if ((target - before) * remaining > 0 &&
+        (Math.abs(remaining) >= .0005 || Math.abs(motion.velocity) >= .015)) return true;
+  }
+  motion.position = target;
+  motion.velocity = 0;
+  motion.lastTime = null;
+  return false;
 }
 
 function surface(button) {
-  return { clip: button.parentElement, button, layers: [button.parentElement, button, button.firstElementChild] };
-}
-
-function bounds({ clip, button }) {
-  const outer = clip.getBoundingClientRect();
-  const inner = button.getBoundingClientRect();
-  return { top: outer.top, width: Math.max(0, outer.right - Math.max(outer.left, inner.left)) };
+  return { clip: button.parentElement, button, label: button.firstElementChild };
 }
 
 export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, floatingRef, fixedAnchorRef, scrollKey }) {
@@ -46,74 +45,48 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const viewport = window.visualViewport;
     let owner = home;
-    let animations = [];
-    let applied = [];
-    let layout, acceptedY, frame, pinY, launch, dockDrag;
+    let offsetY = 0, insetX = 0;
+    let layout, acceptedY, frame, pinY, launch;
     let departure = 0;
     let landing = 0;
+    const travel = { position: 0, velocity: 0, lastTime: null };
+    const dock = { position: 0, velocity: 0, lastTime: null };
     let touching = false;
     let releasedZone = null;
     let idleTimer;
     let dirty = true;
     let pinDirty = true;
+    let inputPending = true;
+    let placeImmediately = false;
     let reset = true;
     let locked = document.body.style.position === 'fixed';
     let idleFrom = 0, idleTo = 0;
 
-    function cancel() {
-      for (const animation of animations) animation.cancel();
-      animations = [];
+    function clearSurface() {
+      owner.clip.style.removeProperty('transform');
+      owner.button.style.removeProperty('transform');
+      owner.label.style.removeProperty('transform');
+      offsetY = insetX = 0;
     }
 
-    function paint(next, offset, inset, duration, instant) {
-      const changed = next !== owner;
-      const target = transforms(offset, inset);
-      if (!changed && !instant && target.every((value, i) => value === applied[i])) return;
-      const following = !changed && !instant && !duration && !animations.length &&
-        (departure > 0 && departure < 1 || landing > 0 && landing < 1);
-      let from;
-      if (changed) {
-        const old = !instant && duration && bounds(owner);
+    function paint(next, offset, inset) {
+      if (next !== owner) {
         const focused = document.activeElement === owner.button;
-        cancel();
-        owner.clip.removeAttribute('data-moving');
-        owner.clip.removeAttribute('data-following');
-        for (const layer of owner.layers) layer.style.removeProperty('transform');
+        clearSurface();
         owner = next;
         endSlot.toggleAttribute('data-floating', next === end);
         home.clip.toggleAttribute('inert', next === end);
-        if (old) {
-          const base = next.clip.getBoundingClientRect();
-          const delta = old.top - base.top;
-          // The returning control is a child of its actual row. Both ends of its
-          // transform are at or below that row, even during asynchronous Safari scrolling.
-          from = transforms(next === home ? Math.max(0, delta) : delta, Math.max(0, base.width - old.width));
-        }
         if (focused) next.button.focus({ preventScroll: true });
-      } else if (duration && !instant) {
-        from = animations.length || next.clip.hasAttribute('data-following')
-          ? next.layers.map(layer => getComputedStyle(layer).transform)
-          : applied;
       }
-      if (!changed) cancel();
-      next.clip.toggleAttribute('data-following', following);
-      next.clip.toggleAttribute('data-moving', offset !== 0 || inset !== 0 || Boolean(duration));
-      next.layers.forEach((layer, i) => {
-        layer.style.transform = target[i] === 'none' ? '' : target[i];
-        if (!instant && duration && from?.[i] && from[i] !== target[i] && layer.animate) {
-          animations.push(layer.animate([{ transform: from[i] }, { transform: target[i] }], {
-            duration, easing: 'cubic-bezier(.22,.65,.32,1)',
-          }));
-        }
-      });
-      applied = target;
-      const last = animations[animations.length - 1];
-      if (last) last.onfinish = () => {
-        if (!animations.includes(last)) return;
-        animations = [];
-        next.clip.removeAttribute('data-moving');
-      };
-      else if (!offset && !inset) next.clip.removeAttribute('data-moving');
+      if (offset !== offsetY) {
+        owner.clip.style.transform = translate(0, offset);
+        offsetY = offset;
+      }
+      if (inset !== insetX) {
+        owner.button.style.transform = translate(inset);
+        owner.label.style.transform = translate(-inset / 2);
+        insetX = inset;
+      }
     }
 
     function measure() {
@@ -123,22 +96,24 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
       return {
         top: rect.top + window.scrollY, end: marker.getBoundingClientRect().bottom + window.scrollY,
-        width: rect.width, header: (header?.offsetHeight ?? 0) + 8,
+        mainTop: endSlot.parentElement.getBoundingClientRect().top + window.scrollY,
+        width: rect.width, height: rect.height, header: (header?.offsetHeight ?? 0) + 8,
         compact: Math.min(rect.width, home.button.firstElementChild.offsetWidth + padding
           + home.button.offsetWidth - home.button.clientWidth),
       };
     }
 
     function queue() {
-      if (frame == null && mobile.matches && !locked) frame = window.requestAnimationFrame(() => update());
+      if (frame == null && mobile.matches && !locked) frame = window.requestAnimationFrame(update);
     }
     function settle(onLift = false) {
       window.clearTimeout(idleTimer);
-      if (touching || locked || !mobile.matches) return;
-      // Include the final scroll sample even when touchend precedes the queued frame.
-      if (frame != null) window.cancelAnimationFrame(frame);
-      update(true);
+      if (touching || locked || !mobile.matches || home.button.getAttribute('aria-expanded') === 'true') return;
+      // Decide at lift, before momentum can change the midpoint decision. Paint
+      // on the pending display frame even if touchend and scrollend arrive together.
+      consumeScroll(Math.max(0, window.scrollY), true);
       if (!onLift) releasedZone = null;
+      queue();
     }
     function scrollEnd() {
       settle();
@@ -163,6 +138,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         acceptedY = y;
         return;
       }
+      inputPending = true;
       queue();
       if (!touching) {
         window.clearTimeout(idleTimer);
@@ -170,14 +146,11 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       }
     }
 
-    function update(released = false) {
-      frame = null;
-      if (!mobile.matches || locked || home.button.getAttribute('aria-expanded') === 'true') return;
-      const resized = dirty;
+    function consumeScroll(raw, released) {
+      inputPending = false;
       if (dirty) { layout = measure(); dirty = false; }
       if (!layout) return;
       if (pinDirty) { pinY = fixedAnchorRef.current.getBoundingClientRect().top; pinDirty = false; }
-      const raw = Math.max(0, window.scrollY);
       const previous = acceptedY ?? raw;
       const y = reset || raw === 0 ? raw : Math.max(raw - SLOP, Math.min(raw + SLOP, previous));
       acceptedY = y;
@@ -188,17 +161,13 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const endStart = layout.end - pinY;
       const endSpan = Math.max(1, Math.min(260, room * 0.4));
       const short = endStart <= topEnd;
-      const instant = reset || raw === 0 || reduced.matches || short ||
-        (resized && Math.abs(raw - previous) > window.innerHeight);
+      const instant = reset || reduced.matches || short || raw >= layout.end + layout.height;
+      placeImmediately ||= instant;
       reset = false;
       const upper = clamp((y - topStart) / topSpan);
       const lower = clamp((y - endStart) / endSpan);
       const upperDelta = upper - clamp((previous - topStart) / topSpan);
       const lowerDelta = lower - clamp((previous - endStart) / endSpan);
-      const loss = layout.width - layout.compact;
-      const oldDeparture = departure;
-      const oldLanding = landing;
-      let duration = 0;
       const zone = upper > 0 && upper < 1 ? 'upper' : lower > 0 && lower < 1 ? 'lower' : null;
       if (releasedZone !== zone) releasedZone = null;
 
@@ -210,21 +179,11 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
           departure = upper;
         } else if (releasedZone !== 'upper' && upperDelta &&
             (upperDelta > 0 ? departure < 1 : departure > 0)) {
-          const direction = Math.sign(upperDelta);
-          if (launch?.direction !== direction) {
-            const visible = bounds(owner);
-            launch = { ...visible, progress: departure, direction };
-          }
           departure = drag(departure, upperDelta);
         }
         if (lower === 0 || lower === 1) landing = lower;
         else if (releasedZone !== 'lower' && lowerDelta &&
             (lowerDelta > 0 ? landing < 1 : landing > 0)) {
-          const direction = Math.sign(lowerDelta);
-          if (dockDrag?.direction !== direction) {
-            const width = owner === end ? bounds(end).width : layout.compact + loss * landing;
-            dockDrag = { width, progress: landing, direction };
-          }
           landing = drag(landing, lowerDelta);
         }
         if (released) {
@@ -233,39 +192,9 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
           // Momentum from this touch must not reopen the transition we just settled.
           releasedZone = zone;
         }
-        if (oldDeparture !== departure && (departure === 0 || departure === 1)) {
-          duration = departure === 0 ? 165 : 215;
-        }
-        if (owner === end && landing !== oldLanding && (landing === 0 || landing === 1)) duration = 245;
       }
 
-      // Logical progress decides the midpoint. The sampled geometry only controls
-      // how the new drag continues visually when a previous snap is interrupted.
-      if (departure === 0 || departure === 1) launch = undefined;
-      if (landing === 0 || landing === 1) dockDrag = undefined;
-      if (departure === 1) {
-        let width = layout.compact + loss * landing;
-        if (dockDrag) {
-          const destination = dockDrag.direction > 0 ? layout.width : layout.compact;
-          width = dockDrag.width + (destination - dockDrag.width) * distanceAlong(dockDrag, landing);
-        }
-        paint(end, 0, Math.max(0, layout.width - width), duration, instant);
-      } else {
-        let offset = 0;
-        let inset = 0;
-        if (departure > 0 && launch) {
-          const outward = launch.direction > 0;
-          const fraction = distanceAlong(launch, departure);
-          const destination = outward ? pinY : layout.top - y;
-          const screen = launch.top + (destination - launch.top) * fraction;
-          offset = Math.max(0, screen - (layout.top - raw));
-          const targetWidth = outward ? layout.compact : layout.width;
-          inset = Math.max(0, layout.width - (launch.width + (targetWidth - launch.width) * fraction));
-        }
-        paint(home, offset, inset, duration, instant);
-      }
-
-      // Outside the two gesture ranges, scrolling and settling need no JS frames.
+      // Native scrolling carries the two anchors outside the gesture ranges.
       idleFrom = idleTo = raw;
       if (short || (departure === 0 && y <= topStart)) {
         idleFrom = -Infinity; idleTo = short ? Infinity : topStart - SLOP;
@@ -276,13 +205,53 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       }
     }
 
-    function invalidate() { dirty = pinDirty = true; queue(); }
-    function viewportMoved() { pinDirty = true; queue(); }
+    function update(now = performance.now()) {
+      frame = null;
+      if (!mobile.matches || locked || home.button.getAttribute('aria-expanded') === 'true') return;
+      const raw = Math.max(0, window.scrollY);
+      if (inputPending) consumeScroll(raw, false);
+      if (!layout) return;
+      const instant = placeImmediately;
+      placeImmediately = false;
+      const rowTop = layout.top - raw;
+      const dockTop = Math.max(layout.mainTop - raw, Math.min(pinY, layout.end - raw));
+      const direction = Math.sign(departure - travel.position);
+      if (!instant && direction && launch?.direction !== direction) {
+        // The last painted transform on the native row or sticky dock gives us the
+        // current rect even if the page scrolled between two animation frames.
+        const top = (owner === home ? rowTop : dockTop) + offsetY;
+        launch = { direction, progress: travel.position, top: Math.max(0, top), inset: insetX };
+      }
+      const travelRate = departure === 0 ? 30 : departure === 1 ? 24 : 36;
+      const dockRate = landing === 0 || landing === 1 ? 20 : 36;
+      const traveling = follow(travel, departure, now, travelRate, instant);
+      const docking = follow(dock, landing, now, dockRate, instant);
+      const dockInset = (layout.width - layout.compact) * (1 - dock.position);
+      if (travel.position === 0 || travel.position === 1) {
+        launch = null;
+        if (travel.position === 0) paint(home, 0, 0);
+        else paint(end, 0, dockInset);
+      } else {
+        const outward = launch.direction > 0;
+        const target = outward ? 1 : 0;
+        const fraction = clamp((travel.position - launch.progress) / (target - launch.progress));
+        const anchor = outward ? dockTop : rowTop;
+        const offset = (launch.top - anchor) * (1 - fraction);
+        const inset = launch.inset + ((outward ? dockInset : 0) - launch.inset) * fraction;
+        // Ride the sticky surface on the way down. On return, the actual catalog
+        // row is the upper bound, including while Safari scrolls asynchronously.
+        paint(outward ? end : home, outward ? offset : Math.max(0, offset), inset);
+      }
+      if (traveling || docking) queue();
+    }
+
+    function invalidate() { inputPending = dirty = pinDirty = true; queue(); }
+    function viewportMoved() { inputPending = pinDirty = true; queue(); }
     function restore() {
       newInput();
       window.clearTimeout(idleTimer);
       reset = true;
-      if (!mobile.matches) paint(home, 0, 0, 0, true);
+      if (!mobile.matches) paint(home, 0, 0);
       invalidate();
     }
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(invalidate) : null;
@@ -316,12 +285,10 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     viewport?.addEventListener('scroll', viewportMoved);
     restoreEntry.current = restore;
     update();
-    restore();
     return () => {
       restoreEntry.current = null;
       window.clearTimeout(idleTimer);
       if (frame != null) window.cancelAnimationFrame(frame);
-      cancel();
       sizes?.disconnect();
       changes?.disconnect();
       if (changes) endSlot.parentElement?.removeEventListener('load', invalidate, true);
@@ -343,9 +310,7 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       viewport?.removeEventListener('scroll', viewportMoved);
       home.clip.removeAttribute('inert');
       endSlot.removeAttribute('data-floating');
-      owner.clip.removeAttribute('data-moving');
-      owner.clip.removeAttribute('data-following');
-      for (const layer of owner.layers) layer.style.removeProperty('transform');
+      clearSurface();
     };
   }, [endSlot, endMarker, topRef, floatingRef, fixedAnchorRef]);
   useBrowserLayoutEffect(() => { restoreEntry.current?.(); }, [scrollKey]);

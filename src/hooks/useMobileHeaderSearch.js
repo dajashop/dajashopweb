@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { advanceScrollMotion } from '../utils/scrollMotion.js';
 
 const MOBILE_HEADER = '(max-width: 768px)';
 const TOP_DEPTH = 24;
@@ -33,15 +34,13 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
     let previousY = null;
     let maxProgress = 1;
     let goal = 0;
-    let position = 0;
-    let velocity = 0;
+    const motion = { position: 0, velocity: 0, lastTime: null };
     let rendered = 0;
     let snapping = false;
     let reversal = 0;
     let touching = false;
     let settleTimer;
     let frame = null;
-    let lastTime = null;
     let scrollPending = false;
     let labelWidth = 0;
 
@@ -82,7 +81,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
     }
 
     function paint() {
-      const visible = reducedMotion.matches ? Number(maxProgress === 1 && position >= .5) : position;
+      const visible = reducedMotion.matches ? Number(maxProgress === 1 && motion.position >= .5) : motion.position;
       if (visible === rendered) return;
       sticky.style.setProperty('--header-collapse', visible);
       if ((visible >= NAV_FADE_END) !== (rendered >= NAV_FADE_END)) {
@@ -96,7 +95,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       goal = target;
       snapping = true;
       reversal = 0;
-      if (position !== goal) requestFrame();
+      if (motion.position !== goal) requestFrame();
     }
 
     function settleWhenIdle() {
@@ -131,7 +130,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
         if (Math.abs(reversal) < REVERSE_DISTANCE) return;
         delta = reversal;
         reversal = 0;
-        goal = position;
+        goal = motion.position;
         snapping = false;
       }
       const next = Math.min(maxProgress, clampProgress(goal + delta / SCROLL_DISTANCE));
@@ -150,26 +149,17 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
         readScroll();
       }
       const target = Math.min(goal, maxProgress);
-      // Follow coalesced scroll samples continuously. A late frame must not finish the gesture in one jump.
-      const dt = Math.min(0.025, (now - (lastTime ?? now - 1000 / 60)) / 1000);
-      const rate = snapping ? 17 : 36;
-      const error = position - target;
-      if (velocity * error > 0) velocity = 0;
-      const spring = velocity + rate * error;
-      const decay = Math.exp(-rate * dt);
-      const next = target + (error + spring * dt) * decay;
-      velocity = (velocity - rate * spring * dt) * decay;
-      position = Math.min(maxProgress, clampProgress(next));
-      if (reducedMotion.matches || (Math.abs(position - target) < .0008 && Math.abs(velocity) < .015)) {
-        position = target;
-        velocity = 0;
-        lastTime = null;
+      advanceScrollMotion(motion, target, now, snapping ? 17 : 36);
+      motion.position = Math.min(maxProgress, clampProgress(motion.position));
+      if (reducedMotion.matches || (Math.abs(motion.position - target) < .0008 && Math.abs(motion.velocity) < .015)) {
+        motion.position = target;
+        motion.velocity = 0;
+        motion.lastTime = null;
         snapping = false;
         paint();
         return;
       }
       paint();
-      lastTime = now;
       requestFrame();
     }
 
@@ -177,9 +167,9 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       window.clearTimeout(settleTimer);
       if (frame !== null) window.cancelAnimationFrame(frame);
       frame = null;
-      lastTime = null;
+      motion.lastTime = null;
       scrollPending = false;
-      velocity = 0;
+      motion.velocity = 0;
       reversal = 0;
       snapping = false;
     }
@@ -192,7 +182,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
 
     function onBreakpoint() {
       stop();
-      goal = position = 0;
+      goal = motion.position = 0;
       touching = false;
       maxProgress = 1;
       paint();
@@ -216,7 +206,7 @@ export default function useMobileHeaderSearch({ enabled, startRef, stickyRef, gr
       if (locked) {
         stop();
         touching = false;
-        goal = position;
+        goal = motion.position;
       } else {
         rebaseScroll();
         settleWhenIdle();
