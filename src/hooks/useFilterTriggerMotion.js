@@ -2,48 +2,51 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const clamp = value => Math.max(0, Math.min(1, value));
-const IDLE_MS = 140;
-const REVERSE_PX = 4;
+const SCROLL_SLOP = 5;
+const FOLLOW_SECONDS = 0.024;
+
+// A continuous dead band: slow movement accumulates, but a few pixels either
+// side of a held position do not repeatedly reverse the animation.
+function gestureScroll(raw, previous) {
+  return Math.max(raw - SCROLL_SLOP, Math.min(raw + SCROLL_SLOP, previous));
+}
 
 function progress() {
-  return { value: 0, goal: 0, velocity: 0, snapped: true, reversal: 0 };
+  return { value: 0, goal: 0, velocity: 0, snapped: true, direction: 0, followTime: 0 };
 }
 
 function snap(track, goal) {
   track.goal = goal;
   track.snapped = true;
-  track.reversal = 0;
+  track.direction = 0;
 }
 
 // Inputs are the two scroll positions projected onto the same measured range.
 // A Safari toolbar resize alone therefore never counts as a swipe.
-function follow(track, y, previousY, start, distance, restore) {
+function follow(track, y, previousY, start, distance, restore, anchorMoved) {
   const sample = clamp((y - start) / distance);
-  let delta = sample - clamp((previousY - start) / distance);
+  const delta = sample - clamp((previousY - start) / distance);
   if (restore) {
     snap(track, Number(sample >= 0.5));
     track.value = track.goal;
     track.velocity = 0;
     return;
   }
-  if (sample === 0 || sample === 1) {
+  if ((y !== previousY || anchorMoved) && (sample === 0 || sample === 1)) {
     snap(track, sample);
     return;
   }
   if (!delta) return;
 
-  if (track.snapped) {
-    if (Math.sign(delta) === (track.goal === 1 ? 1 : -1)) {
-      track.reversal = 0;
-      return;
-    }
-    track.reversal += delta;
-    if (Math.abs(track.reversal) * distance < REVERSE_PX) return;
-    delta = track.reversal;
-    track.reversal = 0;
+  const direction = Math.sign(delta);
+  if (track.snapped && direction === (track.goal === 1 ? 1 : -1)) return;
+  if (track.snapped || direction !== track.direction) {
     track.snapped = false;
     track.goal = track.value;
+    track.velocity = 0;
   }
+  track.direction = direction;
+  track.followTime = FOLLOW_SECONDS;
   const previous = track.goal;
   track.goal = clamp(previous + delta);
   if (previous < 0.5 && track.goal >= 0.5) snap(track, 1);
@@ -52,8 +55,25 @@ function follow(track, y, previousY, start, distance, restore) {
 
 function advance(track, seconds, settleRate) {
   if (track.value === track.goal && track.velocity === 0) return false;
-  const rate = track.snapped ? settleRate : 46;
+  if (!seconds) return true;
+  if (!track.snapped) {
+    // Interpolate between display frames, then stop exactly at the last accepted sample.
+    const before = track.value;
+    track.value = seconds >= track.followTime ? track.goal
+      : before + (track.goal - before) * seconds / track.followTime;
+    track.followTime = Math.max(0, track.followTime - seconds);
+    track.velocity = (track.value - before) / seconds;
+    if (track.value !== track.goal) return true;
+    track.velocity = 0;
+    return false;
+  }
+  const rate = settleRate;
   const offset = track.value - track.goal;
+  // Only carry velocity that can reach the destination without crossing it.
+  const direction = Math.sign(-offset);
+  track.velocity = direction * Math.max(0, Math.min(
+    direction * track.velocity, rate * Math.abs(offset),
+  ));
   const spring = track.velocity + rate * offset;
   const decay = Math.exp(-rate * seconds);
   track.value = clamp(track.goal + (offset + spring * seconds) * decay);
@@ -82,15 +102,15 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     const viewport = window.visualViewport;
     const departure = progress();
     const landing = progress();
-    let layout, previousY, lastFrame, paintedX, paintedY, paintedInset;
+    let layout, previousY, acceptedY, lastFrame, paintedX, paintedY, paintedInset;
+    let screenY;
+    let joinedTop = false;
     let frame = null;
-    let idleTimer;
     let pinY = 0;
     let width = window.innerWidth;
     let dirty = true;
     let pinDirty = true;
     let restoring = true;
-    let touching = false;
     let floating = false;
     let locked = document.body.style.position === 'fixed';
     let nativeFrom = 0;
@@ -118,6 +138,8 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       top.toggleAttribute('inert', active);
       floating = active;
       if (!active) {
+        screenY = undefined;
+        joinedTop = false;
         endSlot.style.removeProperty('transform');
         button.style.removeProperty('transform');
         content.style.removeProperty('transform');
@@ -134,24 +156,16 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const y = window.scrollY;
       if (!dirty && !pinDirty && !restoring && frame === null && y > nativeFrom && y < nativeTo) {
         previousY = y;
+        acceptedY = gestureScroll(y, acceptedY ?? y);
         return;
       }
       queue();
     }
-    function settleWhenIdle() {
-      window.clearTimeout(idleTimer);
-      if (touching || locked || (departure.snapped && landing.snapped)) return;
-      idleTimer = window.setTimeout(() => {
-        if (!departure.snapped) snap(departure, Number(departure.goal >= 0.5));
-        if (!landing.snapped) snap(landing, Number(landing.goal >= 0.5));
-        queue();
-      }, IDLE_MS);
-    }
-
     function update(now) {
       frame = null;
       if (!mobile.matches || locked || button.getAttribute('aria-expanded') === 'true') return;
       const measured = dirty;
+      const previousLayout = layout;
       if (dirty) {
         layout = measure();
         dirty = false;
@@ -175,10 +189,15 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
         || ((measured || skippedListing) && Math.abs(y - from) > window.innerHeight);
       restoring = false;
 
-      follow(departure, y, from, topEnd - topSpan, topSpan, instant);
-      follow(landing, y, from, bottomStart, bottomSpan, instant);
-      if (y !== from) settleWhenIdle();
+      const previousInput = acceptedY ?? y;
+      acceptedY = instant || y === 0 ? y : gestureScroll(y, previousInput);
+      const topStart = topEnd - topSpan;
+      const topMoved = measured && previousLayout && Math.abs(layout.top - previousLayout.top) > SCROLL_SLOP;
+      const endMoved = measured && previousLayout && Math.abs(layout.end - previousLayout.end) > SCROLL_SLOP;
+      follow(departure, acceptedY, previousInput, topStart, topSpan, instant, topMoved);
+      follow(landing, acceptedY, previousInput, bottomStart, bottomSpan, instant, endMoved);
       const seconds = Math.max(0, Math.min(0.034, (now - (lastFrame ?? now - 1000 / 120)) / 1000));
+      const previousDeparture = departure.value;
       const leaving = advance(departure, seconds, 19);
       const docking = advance(landing, seconds, 16);
       lastFrame = leaving || docking ? now : undefined;
@@ -186,15 +205,15 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       // Let the browser scroll the settled inline or sticky control without a JS frame.
       nativeFrom = nativeTo = y;
       if (!leaving && !docking) {
-        if (shortList || y <= topEnd - topSpan) {
+        if (shortList || (y <= topStart && departure.value === 0)) {
           nativeFrom = -Infinity;
-          nativeTo = shortList ? Infinity : topEnd - topSpan;
-        } else if (y >= bottomStart + bottomSpan) {
-          nativeFrom = bottomStart + bottomSpan;
+          nativeTo = shortList ? Infinity : topStart - SCROLL_SLOP;
+        } else if (y >= bottomStart + bottomSpan && landing.value === 1) {
+          nativeFrom = bottomStart + bottomSpan + SCROLL_SLOP;
           nativeTo = Infinity;
-        } else if (y >= topEnd && y <= bottomStart) {
-          nativeFrom = topEnd;
-          nativeTo = bottomStart;
+        } else if (departure.value === 1 && landing.value === 0) {
+          nativeFrom = topEnd + SCROLL_SLOP;
+          nativeTo = bottomStart - SCROLL_SLOP;
         }
       }
 
@@ -203,13 +222,42 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       setFloating(!shortList && departure.value > 0);
       if (!floating) return;
       const stickyY = Math.max(layout.main - y, Math.min(pinY, layout.end - y));
-      const startY = Math.max(layout.header, layout.top - y);
+      const inlineY = Math.min(stickyY, layout.top - y);
+      const step = departure.value - previousDeparture;
+      if (departure.value === 1) {
+        screenY = stickyY;
+        if (landing.value > 0 && landing.value < 1) {
+          const steadyY = Math.max(layout.main - acceptedY, Math.min(pinY, layout.end - acceptedY));
+          // Use the filtered position through the gesture, meeting native sticky
+          // positioning exactly at each end of the handoff.
+          const weight = Math.min(1, 12 * Math.min(landing.value, 1 - landing.value));
+          screenY += (steadyY - stickyY) * weight;
+        }
+        joinedTop = false;
+      } else {
+        // Advance from the last painted point. Recomputing the entire path from
+        // the scrolling row every frame previously pulled the button backwards.
+        screenY ??= Math.min(stickyY, layout.top - from);
+        if (step > 0) {
+          joinedTop = false;
+          screenY += (stickyY - screenY) * step / (1 - previousDeparture);
+        } else if (step < 0 && !joinedTop) {
+          // Aim ahead of the returning row, converging on its actual position.
+          // When the row meets the button it carries the remaining width change.
+          const lead = Math.min(topSpan * departure.value, Math.max(0, y - topStart));
+          const destination = Math.min(stickyY, inlineY + lead);
+          const fraction = -step / previousDeparture;
+          screenY -= Math.max(0, screenY - destination) * fraction;
+          joinedTop = inlineY >= screenY;
+        }
+        screenY = joinedTop ? inlineY : Math.min(stickyY, screenY);
+      }
       const topWeight = 1 - departure.value;
       const compactWidth = layout.compact + (layout.width - layout.compact) * landing.value;
       const visibleWidth = compactWidth + (layout.startWidth - compactWidth) * topWeight;
       const inset = Math.max(0, layout.width - visibleWidth);
       const x = (layout.startRight - layout.right) * topWeight;
-      const dy = Math.min(0, startY - stickyY) * topWeight;
+      const dy = screenY - stickyY;
       if (x !== paintedX || dy !== paintedY) {
         endSlot.style.transform = x || dy ? `translate3d(${x}px, ${dy}px, 0)` : '';
         paintedX = x;
@@ -238,21 +286,11 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       invalidate();
     }
     function restore() {
-      window.clearTimeout(idleTimer);
       restoring = true;
       lastFrame = undefined;
       if (!mobile.matches) setFloating(false);
       invalidate();
     }
-    function touchStart() {
-      touching = true;
-      window.clearTimeout(idleTimer);
-    }
-    function touchEnd(event) {
-      touching = event.touches.length > 0;
-      settleWhenIdle();
-    }
-
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(invalidate) : null;
     for (const node of [top.parentElement.parentElement, content, endSlot, main, header, document.body]) {
       if (node) sizes?.observe(node);
@@ -266,14 +304,10 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const next = document.body.style.position === 'fixed';
       if (next === locked) return;
       locked = next;
-      touching = false;
       restore();
     });
     lock.observe(document.body, { attributes: true, attributeFilter: ['style'] });
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('touchstart', touchStart, { passive: true });
-    window.addEventListener('touchend', touchEnd, { passive: true });
-    window.addEventListener('touchcancel', touchEnd, { passive: true });
     window.addEventListener('resize', resize);
     window.addEventListener('pageshow', restore);
     viewport?.addEventListener('resize', moveViewport);
@@ -287,16 +321,12 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     restore(); // The parent restores catalog history in its layout effect.
     return () => {
       restoreEntry.current = null;
-      window.clearTimeout(idleTimer);
       if (frame !== null) window.cancelAnimationFrame(frame);
       sizes?.disconnect();
       listChanges?.disconnect();
       if (listChanges) main.removeEventListener('load', invalidate, true);
       lock.disconnect();
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('touchstart', touchStart);
-      window.removeEventListener('touchend', touchEnd);
-      window.removeEventListener('touchcancel', touchEnd);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pageshow', restore);
       viewport?.removeEventListener('resize', moveViewport);
