@@ -3,15 +3,37 @@ import { advanceScrollMotion } from '../utils/scrollMotion.js';
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const SLOP = 5;
+const COMMIT_DISTANCE = 0.3;
 const SCROLL_IDLE_MS = 140;
 const clamp = n => Math.min(1, Math.max(0, n));
 const translate = (x, y = 0) => (x || y) ? `translate3d(${x}px, ${y}px, 0)` : 'none';
 
-function drag(progress, delta) {
-  const next = clamp(progress + delta);
-  if (delta > 0 && progress <= 0.5 && next >= 0.5) return 1;
-  if (delta < 0 && progress >= 0.5 && next <= 0.5) return 0;
-  return next;
+function createGesture() {
+  return { rest: 0, goal: 0, distance: 0, direction: 0 };
+}
+
+function settleTrack(track, endpoint) {
+  track.rest = track.goal = endpoint;
+  track.distance = track.direction = 0;
+}
+
+function drag(track, band, delta, shown) {
+  if (band === 0 || band === 1) {
+    settleTrack(track, band);
+    return;
+  }
+  if (!delta) return;
+  // Measure finger travel from the committed end independently of spring lag.
+  const distance = track.distance + (track.rest === 0 ? delta : -delta);
+  if (distance <= 0 || distance >= COMMIT_DISTANCE - 1e-9) {
+    settleTrack(track, distance <= 0 ? track.rest : 1 - track.rest);
+    return;
+  }
+  const direction = Math.sign(delta);
+  const from = direction === track.direction ? track.goal : shown;
+  track.goal = clamp(from + delta);
+  track.distance = distance;
+  track.direction = direction;
 }
 
 function follow(motion, target, now, rate, instant) {
@@ -47,10 +69,11 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     let owner = home;
     let offsetY = 0, insetX = 0;
     let layout, acceptedY, frame, pinY, launch;
-    let departure = 0;
-    let landing = 0;
+    let sampledY = 0;
+    const upperGesture = createGesture();
+    const lowerGesture = createGesture();
     const travel = { position: 0, velocity: 0, lastTime: null };
-    const dock = { position: 0, velocity: 0, lastTime: null };
+    const narrow = { position: 0, velocity: 0, lastTime: null };
     let touching = false;
     let releasedZone = null;
     let idleTimer;
@@ -104,12 +127,18 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     }
 
     function queue() {
-      if (frame == null && mobile.matches && !locked) frame = window.requestAnimationFrame(update);
+      if (frame == null && mobile.matches && !locked) {
+        // Start a fresh motion on this display's clock, including 120 Hz screens.
+        const now = document.timeline?.currentTime ?? performance.now();
+        travel.lastTime ??= now;
+        narrow.lastTime ??= now;
+        frame = window.requestAnimationFrame(update);
+      }
     }
     function settle(onLift = false) {
       window.clearTimeout(idleTimer);
       if (touching || locked || !mobile.matches || home.button.getAttribute('aria-expanded') === 'true') return;
-      // Decide at lift, before momentum can change the midpoint decision. Paint
+      // Decide at lift, before momentum can change the gesture decision. Paint
       // on the pending display frame even if touchend and scrollend arrive together.
       consumeScroll(Math.max(0, window.scrollY), true);
       if (!onLift) releasedZone = null;
@@ -133,7 +162,8 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     }
     function scroll() {
       if (!mobile.matches || locked) return;
-      const y = window.scrollY;
+      const y = Math.max(0, window.scrollY);
+      sampledY = y;
       if (!dirty && !pinDirty && !reset && y > idleFrom && y < idleTo) {
         acceptedY = y;
         return;
@@ -148,6 +178,8 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
 
     function consumeScroll(raw, released) {
       inputPending = false;
+      sampledY = raw;
+      const previousLayout = layout;
       if (dirty) { layout = measure(); dirty = false; }
       if (!layout) return;
       if (pinDirty) { pinY = fixedAnchorRef.current.getBoundingClientRect().top; pinDirty = false; }
@@ -161,34 +193,31 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const endStart = layout.end - pinY;
       const endSpan = Math.max(1, Math.min(260, room * 0.4));
       const short = endStart <= topEnd;
-      const instant = reset || reduced.matches || short || raw >= layout.end + layout.height;
-      placeImmediately ||= instant;
+      const restorePosition = reset || short || raw >= layout.end + layout.height;
+      placeImmediately ||= restorePosition || reduced.matches;
       reset = false;
       const upper = clamp((y - topStart) / topSpan);
       const lower = clamp((y - endStart) / endSpan);
       const upperDelta = upper - clamp((previous - topStart) / topSpan);
       const lowerDelta = lower - clamp((previous - endStart) / endSpan);
       const zone = upper > 0 && upper < 1 ? 'upper' : lower > 0 && lower < 1 ? 'lower' : null;
-      if (releasedZone !== zone) releasedZone = null;
-
-      if (instant) {
-        departure = Number(!short && upper >= 0.5);
-        landing = Number(lower >= 0.5);
+      if (restorePosition) {
+        releasedZone = null;
+        settleTrack(upperGesture, Number(!short && upper >= COMMIT_DISTANCE));
+        settleTrack(lowerGesture, Number(lower >= COMMIT_DISTANCE));
       } else {
-        if (upper === 0 || upper === 1) {
-          departure = upper;
-        } else if (releasedZone !== 'upper' && upperDelta &&
-            (upperDelta > 0 ? departure < 1 : departure > 0)) {
-          departure = drag(departure, upperDelta);
-        }
-        if (lower === 0 || lower === 1) landing = lower;
-        else if (releasedZone !== 'lower' && lowerDelta &&
-            (lowerDelta > 0 ? landing < 1 : landing > 0)) {
-          landing = drag(landing, lowerDelta);
+        // Safari's toolbar can resize the viewport while the finger stands still.
+        // Only scroll input or a change to the catalog itself can move a gesture.
+        const reflow = layout !== previousLayout && (layout.top !== previousLayout?.top ||
+          layout.end !== previousLayout?.end || layout.width !== previousLayout?.width);
+        if (y !== previous || reflow) {
+          if (releasedZone !== zone) releasedZone = null;
+          if (releasedZone !== 'upper') drag(upperGesture, upper, upperDelta, travel.position);
+          if (releasedZone !== 'lower') drag(lowerGesture, lower, lowerDelta, 1 - narrow.position);
         }
         if (released) {
-          departure = Math.round(departure);
-          landing = Math.round(landing);
+          settleTrack(upperGesture, upperGesture.rest);
+          settleTrack(lowerGesture, lowerGesture.rest);
           // Momentum from this touch must not reopen the transition we just settled.
           releasedZone = zone;
         }
@@ -196,11 +225,11 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
 
       // Native scrolling carries the two anchors outside the gesture ranges.
       idleFrom = idleTo = raw;
-      if (short || (departure === 0 && y <= topStart)) {
+      if (short || (upperGesture.goal === 0 && y <= topStart)) {
         idleFrom = -Infinity; idleTo = short ? Infinity : topStart - SLOP;
-      } else if (departure === 1 && y >= topEnd && y <= endStart && !landing) {
+      } else if (upperGesture.goal === 1 && y >= topEnd && y <= endStart && !lowerGesture.goal) {
         idleFrom = topEnd + SLOP; idleTo = endStart - SLOP;
-      } else if (landing === 1 && y >= endStart + endSpan) {
+      } else if (lowerGesture.goal === 1 && y >= endStart + endSpan) {
         idleFrom = endStart + endSpan + SLOP; idleTo = Infinity;
       }
     }
@@ -208,41 +237,42 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
     function update(now = performance.now()) {
       frame = null;
       if (!mobile.matches || locked || home.button.getAttribute('aria-expanded') === 'true') return;
-      const raw = Math.max(0, window.scrollY);
-      if (inputPending) consumeScroll(raw, false);
+      if (inputPending) consumeScroll(Math.max(0, window.scrollY), false);
       if (!layout) return;
       const instant = placeImmediately;
       placeImmediately = false;
-      const rowTop = layout.top - raw;
-      const dockTop = Math.max(layout.mainTop - raw, Math.min(pinY, layout.end - raw));
+      const rowTop = layout.top - sampledY;
+      const dockTop = Math.max(layout.mainTop - sampledY, Math.min(pinY, layout.end - sampledY));
+      const departure = reduced.matches ? upperGesture.rest : upperGesture.goal;
+      const landing = reduced.matches ? lowerGesture.rest : lowerGesture.goal;
       const direction = Math.sign(departure - travel.position);
-      if (!instant && direction && launch?.direction !== direction) {
+      if (direction && launch?.direction !== direction) {
         // The last painted transform on the native row or sticky dock gives us the
         // current rect even if the page scrolled between two animation frames.
-        const top = (owner === home ? rowTop : dockTop) + offsetY;
-        launch = { direction, progress: travel.position, top: Math.max(0, top), inset: insetX };
+        const top = owner === home ? Math.max(0, rowTop) : dockTop + offsetY;
+        launch = { direction, progress: travel.position, top };
       }
       const travelRate = departure === 0 ? 30 : departure === 1 ? 24 : 36;
       const dockRate = landing === 0 || landing === 1 ? 20 : 36;
+      const widthRate = departure === 1 && travel.position === 1 ? dockRate : travelRate;
       const traveling = follow(travel, departure, now, travelRate, instant);
-      const docking = follow(dock, landing, now, dockRate, instant);
-      const dockInset = (layout.width - layout.compact) * (1 - dock.position);
+      // Animate a single width even if a fling crosses both gesture bands in one frame.
+      const resizing = follow(narrow, departure * (1 - landing), now, widthRate, instant);
+      const inset = (layout.width - layout.compact) * narrow.position;
       if (travel.position === 0 || travel.position === 1) {
         launch = null;
-        if (travel.position === 0) paint(home, 0, 0);
-        else paint(end, 0, dockInset);
+        paint(travel.position === 0 ? home : end, 0, inset);
       } else {
         const outward = launch.direction > 0;
         const target = outward ? 1 : 0;
         const fraction = clamp((travel.position - launch.progress) / (target - launch.progress));
         const anchor = outward ? dockTop : rowTop;
-        const offset = (launch.top - anchor) * (1 - fraction);
-        const inset = launch.inset + ((outward ? dockInset : 0) - launch.inset) * fraction;
-        // Ride the sticky surface on the way down. On return, the actual catalog
-        // row is the upper bound, including while Safari scrolls asynchronously.
-        paint(outward ? end : home, outward ? offset : Math.max(0, offset), inset);
+        const top = launch.top + (anchor - launch.top) * fraction;
+        // Keep the same sticky surface and right edge through every reversal.
+        // The inline button takes over only once we're back on its actual row.
+        paint(end, Math.max(rowTop, top) - dockTop, inset);
       }
-      if (traveling || docking) queue();
+      if (traveling || resizing) queue();
     }
 
     function invalidate() { inputPending = dirty = pinDirty = true; queue(); }
