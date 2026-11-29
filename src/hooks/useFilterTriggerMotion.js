@@ -4,6 +4,7 @@ import { advanceScrollMotion } from '../utils/scrollMotion.js';
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const SLOP = 5;
 const COMMIT_DISTANCE = 0.3;
+const UPPER_DRAG_PX = 80;
 const SCROLL_IDLE_MS = 140;
 const clamp = n => Math.min(1, Math.max(0, n));
 const translate = (x, y = 0) => (x || y) ? `translate3d(${x}px, ${y}px, 0)` : 'none';
@@ -190,6 +191,8 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       const topEnd = Math.max(1, layout.top - layout.header);
       const topSpan = Math.max(1, Math.min(topEnd, 280, room * 0.4));
       const topStart = topEnd - topSpan;
+      // Keep the activation area near the row, but commit after at most 24px of drag.
+      const upperDragSpan = Math.min(topSpan, UPPER_DRAG_PX);
       const endStart = layout.end - pinY;
       const endSpan = Math.max(1, Math.min(260, room * 0.4));
       const short = endStart <= topEnd;
@@ -198,12 +201,12 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       reset = false;
       const upper = clamp((y - topStart) / topSpan);
       const lower = clamp((y - endStart) / endSpan);
-      const upperDelta = upper - clamp((previous - topStart) / topSpan);
+      const upperDelta = (upper - clamp((previous - topStart) / topSpan)) * topSpan / upperDragSpan;
       const lowerDelta = lower - clamp((previous - endStart) / endSpan);
       const zone = upper > 0 && upper < 1 ? 'upper' : lower > 0 && lower < 1 ? 'lower' : null;
       if (restorePosition) {
         releasedZone = null;
-        settleTrack(upperGesture, Number(!short && upper >= COMMIT_DISTANCE));
+        settleTrack(upperGesture, Number(!short && upper * topSpan >= upperDragSpan * COMMIT_DISTANCE));
         settleTrack(lowerGesture, Number(lower >= COMMIT_DISTANCE));
       } else {
         // Safari's toolbar can resize the viewport while the finger stands still.
@@ -241,36 +244,47 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       if (!layout) return;
       const instant = placeImmediately;
       placeImmediately = false;
-      const rowTop = layout.top - sampledY;
+      let rowTop = layout.top - sampledY;
       const dockTop = Math.max(layout.mainTop - sampledY, Math.min(pinY, layout.end - sampledY));
       const departure = reduced.matches ? upperGesture.rest : upperGesture.goal;
       const landing = reduced.matches ? lowerGesture.rest : lowerGesture.goal;
-      const direction = Math.sign(departure - travel.position);
-      if (direction && launch?.direction !== direction) {
-        // The last painted transform on the native row or sticky dock gives us the
-        // current rect even if the page scrolled between two animation frames.
-        const top = owner === home ? Math.max(0, rowTop) : dockTop + offsetY;
-        launch = { direction, progress: travel.position, top };
-      }
-      const travelRate = departure === 0 ? 30 : departure === 1 ? 24 : 36;
+      const previousProgress = travel.position;
+      const direction = Math.sign(departure - previousProgress);
+      const travelRate = departure === 0 || departure === 1 ? 23 : 36;
       const dockRate = landing === 0 || landing === 1 ? 20 : 36;
-      const widthRate = departure === 1 && travel.position === 1 ? dockRate : travelRate;
+      const widthRate = departure === 1 && previousProgress === 1 ? dockRate : travelRate;
       const traveling = follow(travel, departure, now, travelRate, instant);
       // Animate a single width even if a fling crosses both gesture bands in one frame.
       const resizing = follow(narrow, departure * (1 - landing), now, widthRate, instant);
       const inset = (layout.width - layout.compact) * narrow.position;
-      if (travel.position === 0 || travel.position === 1) {
+      const inTransit = travel.position > 0 && travel.position < 1;
+      if (inTransit && direction && launch?.direction !== direction) {
+        // Sample the actual handoff once. Safari's sticky surface may already
+        // have moved since the last scroll event or toolbar resize.
+        const top = owner.clip.getBoundingClientRect().top;
+        if (direction < 0) {
+          rowTop = row.getBoundingClientRect().top;
+          layout.top = rowTop + window.scrollY;
+          launch = { direction, top, gap: Math.max(0, top - rowTop) };
+        } else {
+          launch = { direction, top: Math.max(0, top), progress: previousProgress };
+        }
+      }
+      if (!inTransit) {
         launch = null;
         paint(travel.position === 0 ? home : end, 0, inset);
-      } else {
-        const outward = launch.direction > 0;
-        const target = outward ? 1 : 0;
-        const fraction = clamp((travel.position - launch.progress) / (target - launch.progress));
-        const anchor = outward ? dockTop : rowTop;
-        const top = launch.top + (anchor - launch.top) * fraction;
-        // Keep the same sticky surface and right edge through every reversal.
-        // The inline button takes over only once we're back on its actual row.
+      } else if (launch.direction > 0) {
+        const fraction = clamp((travel.position - launch.progress) / (1 - launch.progress));
+        const top = launch.top + (dockTop - launch.top) * fraction;
         paint(end, Math.max(rowTop, top) - dockTop, inset);
+      } else {
+        // Work on the real row all the way home. Scroll can close part of the
+        // gap between frames; only animate the distance that is still visible.
+        const remainingGap = Math.min(launch.gap, Math.max(0, launch.top - rowTop));
+        const offset = remainingGap * (travel.position / previousProgress);
+        launch.gap = offset;
+        launch.top = rowTop + offset;
+        paint(home, offset, inset);
       }
       if (traveling || resizing) queue();
     }
