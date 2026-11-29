@@ -48,6 +48,16 @@ function waitToRetryCheckout(ms, signal) {
   });
 }
 
+function ReceiptMark() {
+ return (
+  <svg className="flow-receipt-mark" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+   <circle className="flow-receipt-ring" cx="36" cy="36" r="33" pathLength="1" transform="rotate(-90 36 36)" />
+   <circle className="flow-receipt-fill" cx="36" cy="36" r="34" />
+   <path className="flow-receipt-tick" d="m24 36 8 8 16-17" pathLength="1" />
+  </svg>
+ );
+}
+
 const addressFields = ['address','city','postalCode'];
 const fieldsToSkipForStep = target => target === 1 ? addressFields : [];
 const noAddresses = [];
@@ -81,6 +91,8 @@ export default function Checkout() {
  const [dismissed, setDismissed] = useState(false);
  const [submitCount,setSubmitCount]=useState(0);
  const lock=useRef(false), saveLock=useRef(false), touched=useRef(false), auto=useRef(false), heading=useRef(null);
+ const layout = useRef(null);
+ const receiptTitle = useRef(null);
  const reduce=useReducedMotion();
  const accountId = user?.id || user?.uid;
  const checkoutActive = useRef(true);
@@ -161,13 +173,31 @@ export default function Checkout() {
    forgetCheckoutAttempt(owner, attempt);
    setReceiptOwner(owner);
    setError('');
+   const reviewLayout = layout.current;
+   if (reviewLayout) {
+     reviewLayout.style.setProperty('--review-height', `${reviewLayout.offsetHeight}px`);
+   }
    setOrder(result);
    if (clearCart && checkoutContext.current.items === latest.items) {
      checkoutContext.current.clearPromo();
      dispatch({type:'CLEAR'});
    }
-   requestAnimationFrame(() => heading.current?.scrollIntoView({block:'start',behavior:reduce?'auto':'smooth'}));
  }
+ useEffect(() => {
+   if (!order) return;
+   receiptTitle.current?.focus({ preventScroll: true });
+   const element = layout.current;
+   if (!element || typeof ResizeObserver === 'undefined') return;
+   const reviewWidth = element.offsetWidth;
+   const observer = new ResizeObserver(() => {
+     if (element.offsetWidth !== reviewWidth) {
+       element.style.removeProperty('--review-height');
+       observer.disconnect();
+     }
+   });
+   observer.observe(element);
+   return () => observer.disconnect();
+ }, [order]);
  useEffect(() => {
    if (!authReady || order) return undefined;
    const attempt = readCheckoutAttempt(accountId);
@@ -194,7 +224,7 @@ export default function Checkout() {
      controller.abort();
      window.removeEventListener('online', recover);
    };
- }, [authReady, accountId, order, dispatch, reduce]);
+ }, [authReady, accountId, order, dispatch]);
 
  async function next() {
    if (lock.current) return;
@@ -365,34 +395,43 @@ export default function Checkout() {
   <p className="flow-muted">{t('Plaćanje se vrši u dinarima (RSD).')}</p>
  </>;
  const actionLabel = ['Nastavi na adresu', 'Nastavi na potvrdu', 'Poruči uz obavezu plaćanja'][step];
- const action = (
-  <button type="button" className="flow-primary" disabled={!authReady || busy || promo.loading || !items.length} onClick={next}>
-   {t(busy ? 'Slanje porudžbine…' : actionLabel)}
-   <ArrowRight size={18} aria-hidden="true" />
-  </button>
- );
- return <div className={`checkout-page checkout-flow${!order && step === 2 ? ' flow-confirmation' : ''}`}><SEOHead title={t('Plaćanje')} noIndex/><div className="flow-layout"><div className="flow-left"><div ref={heading} tabIndex={-1} className="flow-heading">
- <div className={order ? 'flow-success' : undefined}>
-  {!order && <><h1>{t('Završite kupovinu')}</h1><p className="flow-muted">{t('Dostava je dostupna u Srbiji. Plaćanje je pouzećem u dinarima.')}</p></>}
-  <nav className={`flow-progress ${order ? 'flow-progress--complete' : ''}`} aria-label={t('Koraci kupovine')}>
-   <div className="flow-track"><motion.div animate={{width: order ? '100%' : `${step * 50}%`}} transition={{duration: reduce ? 0 : .25}}/></div>
+ const finalStage = Boolean(order) || step === 2;
+ const receivedLabel = 'Porudžbina je uspešno primljena';
+ const visibleLabel = order ? receivedLabel : busy ? 'Slanje porudžbine…' : actionLabel;
+ const actionContent = <>
+  <span className="flow-action-label">
+   {(finalStage ? ['Poruči uz obavezu plaćanja', 'Slanje porudžbine…', receivedLabel] : [visibleLabel]).map(label =>
+    <span key={label} aria-hidden={label !== visibleLabel} className={label !== visibleLabel ? 'flow-label-sizer' : undefined}>{t(label)}</span>
+   )}
+  </span>
+  {order ? <ReceiptMark /> : busy ? <span className="flow-action-spinner" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+ </>;
+ const action = order
+  ? <div className="flow-primary flow-action-received">{actionContent}</div>
+  : <button type="button" className="flow-primary" disabled={!authReady || busy || promo.loading || !items.length} onClick={next}>{actionContent}</button>;
+ const receiptContact = order ? order.customer?.email : form.formData.email;
+ return <div className={`checkout-page checkout-flow${finalStage ? ' flow-confirmation' : ''}${order ? ' flow-received' : ''}`}><SEOHead title={t('Plaćanje')} noIndex/><div ref={layout} className="flow-layout"><div className="flow-left"><div ref={heading} tabIndex={-1} className="flow-heading">
+ {!order && <div className="flow-step-intro">
+  <h1>{t('Završite kupovinu')}</h1><p className="flow-muted">{t('Dostava je dostupna u Srbiji. Plaćanje je pouzećem u dinarima.')}</p>
+  <nav className="flow-progress" aria-label={t('Koraci kupovine')}>
+   <div className="flow-track"><motion.div animate={{width: `${step * 50}%`}} transition={{duration: reduce ? 0 : .25}}/></div>
    {[User,MapPin,Check].map((Icon,i) => (
-    <button type="button" key={i} aria-current={!order && step===i?'step':undefined} aria-hidden={order ? true : undefined}
-     disabled={Boolean(order) || busy || (i > step && !form.isValid(fieldsToSkipForStep(i)))} onClick={()=>navigateToStep(i)} className={i<=step?'active':''}>
-     <span>{order ? i===1 && <svg width="36" height="36" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <motion.path d="m5 12 4 4L19 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-       initial={{pathLength: reduce ? 1 : 0}} animate={{pathLength: 1}} transition={{delay:reduce?0:.42,duration:reduce?0:.24}}/>
-     </svg> : i<step?<Check size={20}/>:<Icon size={20}/>}</span>
+    <button type="button" key={i} aria-current={step===i?'step':undefined}
+     disabled={busy || (i > step && !form.isValid(fieldsToSkipForStep(i)))} onClick={()=>navigateToStep(i)} className={i<=step?'active':''}>
+     <span>{i<step?<Check size={20}/>:<Icon size={20}/>}</span>
      <small>{t(['Podaci','Adresa','Potvrda'][i])}</small>
     </button>
    ))}
   </nav>
-  {order && <div role="status" className="flow-success-copy">
-   <h1>{t('Porudžbina je uspešno primljena')}</h1>
-   <strong className="flow-order-number">#{order.displayId || order.id}</strong>
-   {order.customer?.email && <p>{t('Potvrda porudžbine stići će na')} <strong>{order.customer.email}</strong></p>}
-  </div>}
- </div>
+ </div>}
+ {finalStage && <section className="flow-success" aria-hidden={!order || undefined}>
+  <ReceiptMark />
+  <div className="flow-success-copy">
+   <h1 ref={receiptTitle} tabIndex={-1}>{t(receivedLabel)}</h1>
+   <strong className="flow-order-number">#{order?.displayId || order?.id}</strong>
+   {receiptContact && <p>{t('Potvrda porudžbine stići će na')} <strong>{receiptContact}</strong></p>}
+  </div>
+ </section>}
  </div>
  {!order && <details className="flow-mobile-summary">
   <summary>
@@ -452,7 +491,6 @@ export default function Checkout() {
  {step === 2 && items.some(item => item.engraving) && <p className="flow-muted">{t('Za robu sa vašom ličnom gravurom ne važi odustanak bez razloga. Pravo na reklamaciju zbog nedostatka ostaje. Proverite sadržaj gravure pre poručivanja.')}</p>}
  {error && <p role="alert" className="flow-error">{error}</p>}
  {step > 0 && <button className="flow-back" type="button" onClick={() => go(step - 1)}><ArrowLeft size={16} />{t('Nazad')}</button>}
- <div className="flow-mobile-action"><div><small>{t('Ukupno')}</small><strong>{price(amount)}</strong></div>{action}</div>
  </> : <><section className="flow-review flow-receipt">
   <h2>{t('Podaci za isporuku')}</h2>
   <div className="flow-receipt-grid">
@@ -490,5 +528,6 @@ export default function Checkout() {
   {ownsOrder && <Link to="/orders"><Truck size={18}/>{t('Moje porudžbine')}</Link>}
   <Link to="/catalog">{t('Nastavi kupovinu')}<ArrowRight size={18}/></Link>
  </div></>}
- </div><aside className="flow-summary"><h2>{summaryTitle}</h2>{summary}{!order&&action}</aside></div></div>;
+ <div className="flow-mobile-action"><div><small>{t('Ukupno')}</small><strong>{price(amount)}</strong></div>{action}</div>
+ </div><aside className="flow-summary"><h2>{summaryTitle}</h2>{summary}{action}</aside></div></div>;
 }
