@@ -37,29 +37,29 @@ function SuggestedPhrase({ phrase, query }) {
   return <strong>{phrase}</strong>;
 }
 
-export default function SearchSuggestions({ data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
+export default function SearchSuggestions({ previewPhrases = [], data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
   const { t: translateText, localizePath } = useStorefront();
 
   const hasQuery = query.trim().length >= 2;
   const groups = data?.groups || {};
   const order = data?.intent === 'collections' ? ['collections', 'brands', 'attributes'] : ['brands', 'collections', 'attributes'];
-  const noResults = hasQuery && !loading && !error && data?.total === 0;
+  const noResults = hasQuery && !loading && !error && !data?.needsAssistance && data?.total === 0;
   const suggestedProducts = noResults ? (recommendations?.length ? recommendations : data?.recommendations || []) : [];
   let index = 0;
-  const option = (onClick) => {
+  const option = (onClick, disabled = loading) => {
     const position = index++;
     return { id: `${idPrefix}-option-${position}`, role: 'option', 'aria-selected': active === position,
-      'data-search-index': position, 'aria-disabled': loading || undefined, tabIndex: -1,
-      onMouseEnter: () => { if (!loading) onActive(position); },
-      onClick: event => { if (loading) { event.preventDefault(); return; } onClick(event); } };
+      'data-search-index': position, 'aria-disabled': disabled || undefined, tabIndex: -1,
+      onMouseEnter: () => { if (!disabled) onActive(position); },
+      onClick: event => { if (disabled) { event.preventDefault(); return; } onClick(event); } };
   };
-  const link = (href, follow = () => onNavigate(href)) => option((event) => {
+  const link = (href, follow = () => onNavigate(href), disabled = loading) => option((event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); follow();
-  });
-  const searchLink = (phrase) => {
+  }, disabled);
+  const searchLink = (phrase, disabled = loading) => {
     const href = '/search?q=' + encodeURIComponent(phrase);
-    return { href: localizePath(href), ...link(href, () => onSearch(phrase)) };
+    return { href: localizePath(href), ...link(href, () => onSearch(phrase), disabled) };
   };
   const recentLinks = !query.trim() ? recent.map(({ q }) => searchLink(q)) : [];
   const history = recentLinks.length > 0 && <section className="search-query-list">
@@ -73,11 +73,12 @@ export default function SearchSuggestions({ data, recent, onSearch, loading, err
         {...option(() => forgetSearch(q))}><X size={15} aria-hidden="true" /></button>
     </div>)}
   </section>;
-  const suggestedQueries = hasQuery && !loading && !error && data?.querySuggestions?.length > 0 &&
+  const phrases = loading ? previewPhrases : data?.querySuggestions;
+  const suggestedQueries = hasQuery && !error && phrases?.length > 0 &&
     <section className="search-query-list">
       <h3>{translateText('Predlozi pretrage')}</h3>
-      {data.querySuggestions.map(phrase => <div className="search-query-list__row" key={phrase}>
-        <a {...searchLink(phrase)}><Search size={16} aria-hidden="true" />
+      {phrases.map(phrase => <div className="search-query-list__row" key={phrase}>
+        <a {...searchLink(phrase, false)}><Search size={16} aria-hidden="true" />
           <span><SuggestedPhrase phrase={phrase} query={query} /></span>
         </a>
       </div>)}
@@ -96,7 +97,7 @@ export default function SearchSuggestions({ data, recent, onSearch, loading, err
   </aside>;
   const renderRight = () => <section className={`live-search__matches ${loading && data?.items?.length ? 'is-updating' : ''}`} aria-label={translateText("Artikli")}>
     {translateText(!hasQuery ? <div className="live-search__start"><span><Search size={28} aria-hidden="true" /></span><h2>{translateText("Pronađite baš ono što tražite.")}</h2><p>{translateText("Počnite da kucate model, brend ili osobine proizvoda.")}</p><small>{translateText("Na primer: ORIENT, ženski automatik ili srebrna narukvica.")}</small></div>
-      : loading && !data?.items?.length ? <><div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText(" Tražimo najbolje rezultate…")}</div><div className="live-search__product-grid" aria-hidden="true">{translateText(Array.from({ length: 6 }, (_, i) => <div className="live-search__skeleton" key={i}><span /><i /><i /></div>))}</div></>
+      : (loading || data?.needsAssistance) && !data?.items?.length ? <><div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText(" Tražimo najbolje rezultate…")}</div><div className="live-search__product-grid" aria-hidden="true">{translateText(Array.from({ length: 6 }, (_, i) => <div className="live-search__skeleton" key={i}><span /><i /><i /></div>))}</div></>
         : error ? null : <>
           {loading && <div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText("Osvežavamo rezultate…")}</div>}
           {data?.appliedCorrection && <div className="live-search__feedback" role="status">{translateText("Prikazujemo rezultate za „")}{translateText(data.appliedCorrection.label || data.appliedCorrection.query)}“. <button type="button" className="live-search__correction" {...option(()=>onLiteral?.())}>{translateText("Traži originalni unos")}</button></div>}

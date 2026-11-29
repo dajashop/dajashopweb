@@ -338,6 +338,12 @@ export const cookieInventory = {
   ],
   "analytics": [
     {
+      "id": "daja-search-performance",
+      "title": "DAJA merenje brzine pretrage",
+      "entries": [],
+      "note": "Uz dozvolu za analitiku šaljemo našem serveru vreme do prikaza prvog predloga i artikla. Merenje ne čuva tekst pretrage i ne upisuje kolačiće ili podatke u lokalnu memoriju pregledača."
+    },
+    {
       "id": "cloudflare-analytics",
       "title": "Cloudflare Web Analytics",
       "entries": [],

@@ -134,7 +134,7 @@ export default function CookieConsentModal({
               id="analytics"
               title={translateText("Analitika")}
               count=""
-              description={translateText("Cloudflare Web Analytics meri korišćenje i performanse sajta kako bismo ga unapredili. Ne koristi se za personalizovano oglašavanje.")}
+              description={translateText("Cloudflare Web Analytics meri korišćenje i performanse sajta. DAJA meri i vreme do prikaza predloga i artikala u pretrazi, bez teksta upita. Ovi podaci služe za unapređenje sajta.")}
               expanded={expandedCategories.analytics}
               onToggle={() => toggleCategory('analytics')}
               control={<ConsentSwitch checked={analytics} onChange={() => setAnalytics(!analytics)} disabled={saving} label={translateText("Analitika")} />}

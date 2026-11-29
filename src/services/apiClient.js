@@ -205,7 +205,7 @@ export async function apiRequest(path, options = {}) {
   }
   const response = await fetchSafe(url, {
     method, headers: requestHeaders, body: payload,
-    credentials: auth || mutation ? 'same-origin' : 'omit', signal
+    credentials: auth || mutation ? 'same-origin' : 'omit', signal, referrerPolicy: options.referrerPolicy
   });
   if (response.status === 401 && auth && retry && !changesSession) {
     signal?.throwIfAborted();

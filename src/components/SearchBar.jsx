@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal, flushSync } from 'react-dom';
 import { Search, ArrowRight, ArrowLeft, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import useSearchDisplayTiming from '../hooks/useSearchDisplayTiming.js';
 import useCatalogSearch from '../hooks/useCatalogSearch.js';
 import { rememberSearch, useRecentSearches } from '../services/recentSearches.js';
 import { useStaffCatalogScope } from '../hooks/useAuth.js';
@@ -23,8 +24,9 @@ export default function SearchBar() {
   const inputRef = useRef(null); const mobileTrigger = useRef(null); const mobileInput = useRef(null); const anchor = useRef(null); const panel = useRef(null);
   const navigate = useNavigate(); const location = useLocation();
   const id = `search-${useId().replace(/:/g, '')}`;
-  const { data, loading, error, retry } = useCatalogSearch({ q, enabled: open, literal, immediate: pasted });
+  const { data, loading, error, retry, previewPhrases } = useCatalogSearch({ q, enabled: open, literal, immediate: pasted });
   const staffScope = useStaffCatalogScope();
+  const startDisplayTiming = useSearchDisplayTiming({ panel, query: q, open, data, loading, previewPhrases, staff: staffScope });
   const recent = useRecentSearches(open && !staffScope);
   const hasValue = q.trim().length > 0;
   const close = useCallback(() => { setOpen(false); setActive(-1); }, []);
@@ -51,6 +53,7 @@ export default function SearchBar() {
   }
   function submit() { runSearch(q, literal); }
   function typeQuery(event) {
+    startDisplayTiming(event.target.value);
     setPasted(event.nativeEvent.inputType === 'insertFromPaste' || event.nativeEvent.inputType === 'insertFromDrop');
     setLiteral(false);
     setQ(event.target.value);
@@ -76,7 +79,7 @@ export default function SearchBar() {
       setActive(next); options[next]?.scrollIntoView({ block: 'nearest' });
     }
     if (event.key === 'Enter') {
-      event.preventDefault(); const selected = !loading && active >= 0 ? panel.current?.querySelector(`[data-search-index="${active}"]`) : null;
+      event.preventDefault(); const selected = active >= 0 ? panel.current?.querySelector(`[data-search-index="${active}"]:not([aria-disabled="true"])`) : null;
       if (selected) selected.click(); else submit();
     }
   }
@@ -165,7 +168,7 @@ export default function SearchBar() {
 
   const accessibility = { role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': open, 'aria-controls': open ? `${id}-list` : undefined,
     'aria-activedescendant': active >= 0 ? `${id}-option-${active}` : undefined, 'aria-label': translateText('Pretraži modele, brendove i kolekcije') };
-  const content = <SearchSuggestions data={data} loading={loading} error={error} retry={retry} query={q}
+  const content = <SearchSuggestions previewPhrases={previewPhrases} data={data} loading={loading} error={error} retry={retry} query={q}
     recommendations={data?.recommendations||[]}
     recent={recent} onSearch={runSearch} onNavigate={go} onCorrect={correct} onLiteral={()=>setLiteral(true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
   return <>

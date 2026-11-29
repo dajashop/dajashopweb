@@ -411,6 +411,7 @@ export async function apiRequest(path, options = {}) {
       // Public catalog/privacy requests do not need a browser session and
       // therefore must not attach incidental cookies before consent.
       credentials: auth ? 'include' : 'omit',
+      referrerPolicy: options.referrerPolicy,
       signal,
     });
   } catch (error) {
