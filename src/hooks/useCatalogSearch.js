@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { catalogApi, subscribePublicCatalogRealtime, subscribeStaffCatalogRealtime } from '../services/dajaPlatform.js';
 import { urlSlug } from '../utils/catalogUrls.js';
 import { apiRequest, onStaffAccessTokenChange } from '../services/apiClient.js';
+import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { useConsent } from '../context/ConsentContext.jsx';
 import { useStaffCatalogScope } from './useAuth.js';
 
@@ -53,7 +54,7 @@ function acquire(key, params, staff) {
   } };
 }
 
-function usePhrasePreview(enabled, query, attempt, preferred) {
+function usePhrasePreview(enabled, query, attempt, preferred, language) {
   const [catalog, setCatalog] = useState(null);
   useEffect(() => {
     if (!enabled) return;
@@ -75,23 +76,26 @@ function usePhrasePreview(enabled, query, attempt, preferred) {
   const prefix = urlSlug(query).replace(/-/g, ' ').replace(/^(?:(?:trazim|zelim|treba mi|molim vas|i am looking for|i want|looking for)\s+)+/, '')
     .replace(/\bsat(?=\s)/g, 'satovi');
   if (prefix.length < 2) return [];
-  const matches = catalog.phrases.filter(({ key }) => key !== prefix && (' ' + key).includes(' ' + prefix));
+  const amount = /\b(?:do|od|under|over|below|above)\s+(\d{3,})$/.exec(prefix)?.[1];
+  const matches = catalog.phrases.filter(phrase => (!amount || phrase.key.split(' ').includes(amount)) && (!phrase.language || phrase.language === language) &&
+    phrase.key !== prefix && (' ' + phrase.key).includes(' ' + prefix));
   matches.sort((a, b) => Number(b.department === preferred) - Number(a.department === preferred) ||
     Number(b.key.startsWith(prefix)) - Number(a.key.startsWith(prefix)));
-  return matches.slice(0, 3).map(({ label }) => label);
+  return [...new Set(matches.map(({ label }) => label))].slice(0, 3);
 }
 
 export default function useCatalogSearch({ q = '', mode = 'suggestions', department, preferDepartment, sort = 'relevance', cursor, facets = '', stock = false, min, max, immediate = false, enabled = true, literal = false }) {
   const { hasDecision } = useConsent();
+  const { language } = useStorefront();
   const staffScope = useStaffCatalogScope();
   const [state, setState] = useState({ data: null, loading: false, error: null });
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(invalidate, []);
   const effectiveQuery = q.trim().slice(0, 120);
-  const previewPhrases = usePhrasePreview(enabled && mode === 'suggestions' && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt, preferDepartment || 'satovi');
+  const previewPhrases = usePhrasePreview(enabled && mode === 'suggestions' && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt, preferDepartment || 'satovi', language);
   const active = enabled && effectiveQuery.length >= 2;
   const watchCatalog = active || (enabled && mode === 'suggestions');
-  const context = JSON.stringify([mode, department, preferDepartment, sort, cursor, facets, stock, min, max, literal, staffScope]);
+  const context = JSON.stringify([mode, language, department, preferDepartment, sort, cursor, facets, stock, min, max, literal, staffScope]);
   const key = JSON.stringify([effectiveQuery.toLowerCase(), context]);
   const assistKey = `${key}:assist`;
   useEffect(() => {
@@ -100,7 +104,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     const stored = cached(assistKey) || cached(key);
     const revision = generation;
     const queryState = { key, context, revision };
-    const params = { q: effectiveQuery, mode, compact: suggestions ? 'yes' : undefined, department, preferDepartment, sort, cursor,
+    const params = { q: effectiveQuery, mode, language, compact: suggestions ? 'yes' : undefined, department, preferDepartment, sort, cursor,
       facets: facets || undefined, stock: stock ? 'yes' : undefined, min, max, literal: literal ? 'yes' : 'no' };
     let cancelled = false;
     let request;
@@ -136,7 +140,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
       timer = window.setTimeout(() => fetchPhase(suggestions ? 'instant' : undefined), suggestions && !immediate ? 60 : 0);
     }
     return () => { cancelled = true; window.clearTimeout(timer); request?.release(); request = undefined; };
-  }, [active, key, assistKey, context, effectiveQuery, immediate, mode, department, preferDepartment, sort, cursor, facets, stock, min, max, literal, staffScope, attempt]);
+  }, [active, key, assistKey, context, effectiveQuery, immediate, mode, language, department, preferDepartment, sort, cursor, facets, stock, min, max, literal, staffScope, attempt]);
   useEffect(() => {
     if (!watchCatalog) return undefined;
     const notify = () => setAttempt(value => value + 1);
