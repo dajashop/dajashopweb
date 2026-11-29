@@ -9,6 +9,10 @@ import { publicPageFiles } from '../src/routing/publicPages.js';
 // together. No Node.js runtime or external npm imports are needed at the edge.
 await assertPublicBuild();
 await build({ build: { manifest: true } });
+const template = await readFile('dist/index.html', 'utf8');
+if (!template.includes('<div id="root"></div>')) {
+  throw new Error('SSR template is missing the React root placeholder.');
+}
 const manifest = JSON.parse(await readFile('dist/.vite/manifest.json', 'utf8'));
 const entry = manifest['index.html'];
 const assetPath = /^assets\/[A-Za-z0-9_./-]+$/;
@@ -34,7 +38,12 @@ await build({
   configFile: false,
   plugins: [react()],
   publicDir: false,
-  define: { 'process.env.NODE_ENV': JSON.stringify('production'), __DAJA_SSR_RELEASE__: JSON.stringify(randomUUID()), __DAJA_PUBLIC_PAGE_ASSETS__: JSON.stringify(routeAssets) },
+  define: {
+    'process.env.NODE_ENV': JSON.stringify('production'),
+    __DAJA_SSR_RELEASE__: JSON.stringify(randomUUID()),
+    __DAJA_PUBLIC_PAGE_ASSETS__: JSON.stringify(routeAssets),
+    __DAJA_HOME_TEMPLATE__: JSON.stringify(template),
+  },
   ssr: { target: 'webworker', noExternal: true },
   build: {
     ssr: 'src/ssr/worker.js',
@@ -46,7 +55,3 @@ await build({
     },
   },
 });
-const template = await readFile('dist/index.html', 'utf8');
-if (!template.includes('<div id="root"></div>')) {
-  throw new Error('SSR template is missing the React root placeholder.');
-}

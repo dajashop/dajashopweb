@@ -61,7 +61,10 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     let sequence = 0;
     let known = stored || cachedResource(cacheKey);
     let requestController;
+    let homeRetryTimer;
+    let retriedHome = false;
     const load = async (force = false, restore = false) => {
+      window.clearTimeout(homeRetryTimer);
       requestController?.abort();
       requestController = new AbortController();
       const signal = AbortSignal.any([controller.signal, requestController.signal]);
@@ -83,6 +86,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
         }
         const result = await requestListing(route, includeHiddenForAdmin, signal, force);
         if (!active()) return;
+        retriedHome = false;
         known = result;
         setState({ route: cacheKey, request: cacheKey, scope, data: result, error: null, pending: false });
       } catch (failure) {
@@ -91,6 +95,12 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
         setState(previous => fallback
           ? { route: cacheKey, request: cacheKey, scope, data: fallback, error: null, pending: false }
           : { ...previous, request: cacheKey, data: !includeHiddenForAdmin && previous.data?._catalogCache ? null : previous.data, error: failure, pending: false });
+        if (route === 'home' && !retriedHome && (!failure.status || failure.status >= 500)) {
+          retriedHome = true;
+          homeRetryTimer = window.setTimeout(() => {
+            if (document.visibilityState === 'visible') void load();
+          }, 5_000);
+        }
       } finally { finishForeground(); }
     };
     if (!cachedResource(cacheKey, true)) void load(false, true);
@@ -110,6 +120,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     }) : hasDecision ? subscribePublicCatalogRealtime(() => {}) : null;
     return () => {
       controller.abort();
+      window.clearTimeout(homeRetryTimer);
       unsubscribe?.();
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onFocus);

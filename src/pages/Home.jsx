@@ -549,6 +549,14 @@ export default function Home() {
             </button>
           )}
         </div>
+        {homeListing.error && (
+          <div className="my-3 text-center text-sm">
+            <p role="status">{translateText('Preporuke trenutno nisu dostupne.')}</p>
+            <button type="button" className="underline" onClick={homeListing.retry}>
+              {translateText('Pokušaj ponovo')}
+            </button>
+          </div>
+        )}
         <div className="best__cta">
           <Link to="/catalog" className="btn btn--dark">{translateText("Pogledajte sve ")}<ArrowRight size={16} />
           </Link>

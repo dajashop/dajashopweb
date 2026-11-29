@@ -1,4 +1,4 @@
-/* global HTMLRewriter, __DAJA_SSR_RELEASE__ */
+/* global HTMLRewriter, __DAJA_SSR_RELEASE__, __DAJA_HOME_TEMPLATE__ */
 import { edgeCatalogRoute, isMarketingParameter, publicHtmlKey, readEdgeCatalog, storePublicHtml } from './catalogCache.js';
 import { renderDocument, renderPage } from './entry-server.jsx';
 import { catalogDepartment, isProductPath, loadPage, PUBLIC_PATHS, publicCacheSeconds } from './loadPage.js';
@@ -157,6 +157,11 @@ async function serveRequest(request, env, ctx) {
     const documentUrl = htmlKey ? new URL(url.pathname, url) : url;
     const dataTiming = new Set();
     try {
+      const templateLoad = path === '/'
+        ? { response: new Response(), text: __DAJA_HOME_TEMPLATE__ }
+        : env.ASSETS.fetch(new Request(new URL('/', url)))
+          .then(async response => ({ response, text: await response.text() }))
+          .catch(() => null);
       const [snapshot, pageTemplate] = await Promise.all([loadPage(documentUrl, apiBase,
         cacheEnabled ? null : loader => cachedData(request, `product/${encodeURIComponent(path.split('/')[2])}`, loader,
           product => publicCacheSeconds({ product })),
@@ -166,15 +171,15 @@ async function serveRequest(request, env, ctx) {
         originHeaders(request, env),
         cacheEnabled ? async (route, timeout) => {
           const loading = readEdgeCatalog(request, ctx, apiBase, route, originHeaders(request, env), timeout, Boolean(htmlKey));
-          if (route.endsWith('/variants')) ctx.waitUntil(loading.then(() => {}, () => {}));
+          if (route.endsWith('/variants') || (path === '/' && edgeCatalogRoute(route))) {
+            ctx.waitUntil(loading.then(() => {}, () => {}));
+          }
           const response = await loading;
           const timing = response.headers.get('Server-Timing');
           if (timing) dataTiming.add(timing);
           return response;
         } : null,
-      ), env.ASSETS.fetch(new Request(new URL('/', url)))
-        .then(async response => ({ response, text: await response.text() }))
-        .catch(() => null)]);
+      ), templateLoad]);
       if (snapshot.missing) {
         // The browser loads staff-only product data through the authenticated API.
         const hasStaffCookie = /(?:^|;\s*)__Host-daja_staff=[^;]+/.test(request.headers.get('Cookie') || '');
@@ -232,12 +237,14 @@ async function serveRequest(request, env, ctx) {
       const deadline = Math.min(...resources.map(item => item?.freshUntil || 0));
       const stale = snapshot.product?._catalogStale || snapshot.catalogPage?._catalogStale || snapshot.homeProducts?._catalogStale || snapshot.homeHero?._catalogStale;
       if (stale) headers.set('X-Robots-Tag', 'noindex,follow');
+      if (path === '/' && !snapshot.homeProducts) dataTiming.add('home_catalog;desc="deferred"');
       headers.set('Cache-Control', 'no-store');
       headers.set('Server-Timing', [...dataTiming, `edge_html;desc="${htmlKey ? 'miss' : 'bypass'}"`].join(', '));
       const response = new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
       if (!stale) storePublicHtml(ctx, htmlKey, html, response, deadline);
       return response;
     } catch (error) {
+      if (path === '/') throw error;
       console.error('Public page rendering failed', { errorType: error.name });
       return errorPage(503, request, env);
     }
@@ -291,11 +298,22 @@ export default {
     let response;
     try {
       response = await serveRequest(request, env, ctx);
-    } catch {
-      console.error('Request failed', { event: 'ssr_request_failure' });
-      response = new Response('Service unavailable', {
-        status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60' },
-      });
+    } catch (error) {
+      if (publicPath === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+        console.error('Serving the home page in the browser', { event: 'ssr_home_fallback', errorType: error?.name });
+        const language = pathLanguage(path);
+        const html = __DAJA_HOME_TEMPLATE__.replace('<html lang="sr">', `<html lang="${language}">`);
+        response = new Response(request.method === 'HEAD' ? null : html, { headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'X-Robots-Tag': 'noindex,follow',
+          'Server-Timing': 'edge_html;desc="home_fallback"',
+        } });
+      } else {
+        console.error('Request failed', { event: 'ssr_request_failure' });
+        response = new Response('Service unavailable', {
+          status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60' },
+        });
+      }
     }
     let headers = new Headers(response.headers);
     for (const [name, value] of SECURITY_HEADERS) headers.set(name, value);
