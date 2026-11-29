@@ -1,11 +1,11 @@
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import Pagination from './Pagination.jsx';
 
-export default function CatalogListingFooter({ page, total, perPage, count, getPageUrl, hidden, offset = (page - 1) * perPage }) {
+export default function CatalogListingFooter({ page, total, perPage, count, getPageUrl, hidden, footerRef, offset = (page - 1) * perPage }) {
   const { t, locale } = useStorefront();
   const format = new Intl.NumberFormat(locale).format;
   return (
-    <div className="catalog__footer" data-catalog-page-end hidden={hidden}>
+    <div ref={footerRef} className="catalog__footer" data-catalog-page-end hidden={hidden}>
       <div className="catalog__pagination">
         <Pagination page={page} total={total} perPage={perPage} getPageUrl={getPageUrl} />
       </div>

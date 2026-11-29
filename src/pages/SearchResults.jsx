@@ -5,6 +5,7 @@ import { useAuth, useStaffCatalogScope } from '../hooks/useAuth.js';
 import useCatalogSearch from '../hooks/useCatalogSearch.js';
 import { isAdminEmail } from '../services/dajaPlatform.js';
 import { rememberSearch } from '../services/recentSearches.js';
+import { backgroundCatalogAllowed } from '../services/catalogPreparation.js';
 import { searchProductHref } from '../utils/searchProductHref.js';
 import { configuredFilterChips } from '../utils/filterConfiguration.js';
 import { applySearchFilters, clearSearchFilters, createSearchFilters, searchDepartments, searchRanges } from '../utils/searchResultFilters.js';
@@ -45,11 +46,25 @@ export default function SearchResults() {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }, [page, q, navigationType]);
-  const { data, loading, error, retry } = useCatalogSearch({
+  const footerRef = useRef(null);
+  const { data, loading, error, retry, preparePage } = useCatalogSearch({
     q, mode: 'results', department, preferDepartment, sort, page, literal: params.get('literal') === 'yes',
     facets: params.getAll('filter').sort().join(','), stock: params.get('stock') === 'yes',
     min: params.get('min') || undefined, max: params.get('max') || undefined, ranges: searchRanges(params),
   });
+  const nextPage = data?.nextCursor && data.page ? data.page + 1 : null;
+  useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer || !nextPage || !backgroundCatalogAllowed() || typeof IntersectionObserver === 'undefined') return undefined;
+    const controller = new AbortController();
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting) || document.visibilityState !== 'visible') return;
+      observer.disconnect();
+      preparePage(nextPage, controller.signal);
+    }, { rootMargin: '0px 0px 650px 0px' });
+    observer.observe(footer);
+    return () => { observer.disconnect(); controller.abort(); };
+  }, [nextPage, preparePage]);
 
   // Keep the panel mounted while another page or filter choice is loading.
   const scope = JSON.stringify([q, department, language, staffScope]);
@@ -160,7 +175,7 @@ export default function SearchResults() {
         {hasManualFilters && <button type="button" className="catalog__pill catalog__pill--danger" onClick={clear}>{t('Ukloni sve filtere')}</button>}
       </div>}
       {data?.items?.length > 0 && <div className="catalog__cards">{cards(data.items)}</div>}
-      {data?.total > 0 && <CatalogListingFooter page={data.page || 1} total={data.total} perPage={data.perPage || 32} count={data.items.length} getPageUrl={pageUrl} />}
+      {data?.total > 0 && <CatalogListingFooter footerRef={footerRef} page={data.page || 1} total={data.total} perPage={data.perPage || 32} count={data.items.length} getPageUrl={pageUrl} />}
       {data?.similar?.length > 0 && <section className="mt-8">
         <h2 className="text-xl font-bold">{t('Slični rezultati')}</h2>
         <p className="catalog__description">{t('Ovi proizvodi odstupaju od jednog uslova. Razlika je označena uz svaki proizvod.')}</p>

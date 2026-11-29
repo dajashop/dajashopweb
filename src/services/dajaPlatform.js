@@ -461,8 +461,8 @@ export const catalogApi = {
   async search(params = {}, { signal, staff = false } = {}) {
     const publicSearch = () => apiRequest('/public/catalog/search', { auth: false, query: params, signal });
     const data = await (staff
-      ? apiRequest('/staff/catalog/search', { staff: true, query: params, signal }).catch(error => {
-        if (error.status === 401 || error.status === 403) return publicSearch();
+      ? apiRequest('/staff/catalog/search', { staff: true, query: params, signal }).catch(async error => {
+        if (error.status === 401 || error.status === 403) return { ...await publicSearch(), staffUnavailable: true };
         throw error;
       })
       : publicSearch());
