@@ -20,12 +20,13 @@ import { formatDeliveryAddress, sameDeliveryAddress, savedAddressFields } from '
 import SEOHead from '../components/seo/SEOHead.jsx';
 import './Checkout.css';
 import './CheckoutFlow.css';
+import { requestDeadline } from '../utils/requestDeadline.js';
 const CHECKOUT_ACTION_MS = 50_000;
 const PENDING_ORDER_MESSAGE = 'Prijem porudžbine još nije potvrđen. Pokušajte ponovo da proverite isti zahtev.';
 
 function beforeCheckoutDeadline(promise, signal) {
   return new Promise((resolve, reject) => {
-    const aborted = () => reject(signal.reason);
+    const aborted = () => reject(signal.reason ?? new Error(PENDING_ORDER_MESSAGE));
     signal.addEventListener('abort', aborted, { once: true });
     if (signal.aborted) aborted();
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
@@ -34,10 +35,10 @@ function beforeCheckoutDeadline(promise, signal) {
 
 function waitToRetryCheckout(ms, signal) {
   return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
+    if (signal.aborted) throw signal.reason ?? new Error(PENDING_ORDER_MESSAGE);
     const aborted = () => {
       clearTimeout(timer);
-      reject(signal.reason);
+      reject(signal.reason ?? new Error(PENDING_ORDER_MESSAGE));
     };
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', aborted);
@@ -204,7 +205,8 @@ export default function Checkout() {
    setError('');
    let attempt = readCheckoutAttempt(accountId);
    const expiresAt = performance.now() + CHECKOUT_ACTION_MS;
-   const deadline = AbortSignal.timeout(CHECKOUT_ACTION_MS);
+   const actionDeadline = requestDeadline(CHECKOUT_ACTION_MS);
+   const deadline = actionDeadline.signal;
    const withinDeadline = promise => beforeCheckoutDeadline(promise, deadline);
    let mayHaveSubmitted = Boolean(attempt);
    const isCurrent = () => checkoutActive.current && checkoutContext.current.accountId === accountId;
@@ -275,6 +277,7 @@ export default function Checkout() {
        setError((t(message) || t(CHECKOUT_UNAVAILABLE_MESSAGE)) + support);
      }
    } finally {
+     actionDeadline.dispose();
      lock.current = false;
      setBusy(false);
    }

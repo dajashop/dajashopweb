@@ -34,7 +34,7 @@ function OrdersSection() {
 
     setLoading(true);
     ordersApi
-      .minePage({}, AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]))
+      .minePage({}, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
         setOrders(page.items);
@@ -52,8 +52,7 @@ function OrdersSection() {
     setError(false);
     setLoading(true);
     try {
-      const page = await ordersApi.minePage({ cursor: nextCursor },
-        AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]));
+      const page = await ordersApi.minePage({ cursor: nextCursor }, controller.signal);
       if (controller.signal.aborted) return;
       setOrders(current => [...new Map([...current, ...page.items].map(order => [order.docId, order])).values()]);
       setNextCursor(page.nextCursor);

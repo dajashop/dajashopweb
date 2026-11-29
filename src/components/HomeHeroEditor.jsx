@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, ImagePlus, PencilLine, Plus, Trash2, X } from 'lucide-react';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { homeHeroApi, mediaApi } from '../services/dajaPlatform.js';
+import { requestDeadline } from '../utils/requestDeadline.js';
 import { uploadStorefrontImage } from '../services/r2ImageService.js';
 import { useFlash } from '../hooks/useFlash.js';
 import './HomeHeroEditor.css';
@@ -112,14 +113,16 @@ export default function HomeHeroEditor({ onSaved }) {
     const controller = new AbortController();
     pending.current = controller;
     setBusy('load');
+    const deadline = requestDeadline(20_000, controller.signal);
     try {
-      const settings = await homeHeroApi.admin(AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]));
+      const settings = await homeHeroApi.admin(deadline.signal);
       if (controller.signal.aborted) return;
       setDraft(settings);
       setSelectedId(settings.slides[0]?.id ?? '');
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure.message || t('Baneri trenutno nisu dostupni.'));
     } finally {
+      deadline.dispose();
       if (pending.current === controller) {
         pending.current = null;
         if (mounted.current) setBusy('');

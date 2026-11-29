@@ -64,10 +64,11 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     let homeRetryTimer;
     let retriedHome = false;
     const load = async (force = false, restore = false) => {
+      if (controller.signal.aborted) return;
       window.clearTimeout(homeRetryTimer);
       requestController?.abort();
       requestController = new AbortController();
-      const signal = AbortSignal.any([controller.signal, requestController.signal]);
+      const signal = requestController.signal;
       const requestSequence = ++sequence;
       const active = () => !signal.aborted && requestSequence === sequence;
       setState(previous => ({ ...previous, request: cacheKey, pending: true, error: null }));
@@ -120,6 +121,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     }) : hasDecision ? subscribePublicCatalogRealtime(() => {}) : null;
     return () => {
       controller.abort();
+      requestController?.abort();
       window.clearTimeout(homeRetryTimer);
       unsubscribe?.();
       window.removeEventListener('focus', onFocus);

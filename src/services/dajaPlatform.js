@@ -16,6 +16,7 @@ import { createOAuthBrowserState } from './oauthBrowserState.js';
 import { getAccessToken, getStaffAccessToken } from './apiClient';
 import { readStoredValue, writeStoredValue } from './consentStorage.js';
 import { visibleProductSpecs } from '../utils/catalogPresentation.js';
+import { requestDeadline } from '../utils/requestDeadline.js';
 import { cachedFilterConfiguration, filterConfigurationGeneration, rememberFilterConfiguration } from './filterConfiguration.js';
 
 let publicCatalogSocket = null;
@@ -1181,20 +1182,21 @@ function checkoutAttemptHeaders(attempt) {
 export const ordersApi = {
   claim(id, claimToken) { return apiRequest(`/orders/${encodeURIComponent(id)}/claim`, { method: 'POST', body: { claimToken } }); },
   async createAttempt(payload, attempt, signal) {
-    const timeout = AbortSignal.timeout(25_000);
+    const deadline = requestDeadline(25_000, signal);
     const data = await apiRequest('/orders/attempt', {
       method: 'POST', body: payload, headers: checkoutAttemptHeaders(attempt),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
+      signal: deadline.signal,
+    }).finally(deadline.dispose);
     const order = normalizeOrder(data?.order || data);
     if (!order?.docId) throw new Error('Prijem porudžbine još nije potvrđen.');
     return order;
   },
   async recoverAttempt(attempt, signal) {
+    const deadline = requestDeadline(8_000, signal);
     const data = await apiRequest('/orders/attempt', {
       headers: checkoutAttemptHeaders(attempt),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000),
-    });
+      signal: deadline.signal,
+    }).finally(deadline.dispose);
     if (data?.order === null) return null;
     const order = normalizeOrder(data?.order);
     if (!order?.docId) throw new Error('Prijem porudžbine još nije potvrđen.');
@@ -1209,7 +1211,8 @@ export const ordersApi = {
     return toArrayPayload(data).map(normalizeOrder);
   },
   async minePage(query, signal) {
-    const data = await apiRequest('/orders/me/page', { query, signal });
+    const deadline = requestDeadline(20_000, signal);
+    const data = await apiRequest('/orders/me/page', { query, signal: deadline.signal }).finally(deadline.dispose);
     return { items: data.items.map(normalizeOrder), nextCursor: data.nextCursor };
   },
   async adminPage(query, signal) {

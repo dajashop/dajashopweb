@@ -3,6 +3,7 @@ import { BellRing, ImageIcon, Loader2, RefreshCw, Check, ExternalLink, X, Downlo
 import { mediaProcessingApi, adminCatalogApi } from '../../../services/dajaPlatform.js';
 import { useStorefront } from '../../../localization/StorefrontContext.jsx';
 import { createPortal } from 'react-dom';
+import { requestDeadline } from '../../../utils/requestDeadline.js';
 import MediaWorkerSettings from './MediaWorkerSettings.jsx';
 
 const date = value => value ? new Date(value).toLocaleString('sr-RS', { timeZone: 'Europe/Belgrade' }) : '—';
@@ -57,7 +58,8 @@ export default function MediaProcessingPanel({ visible, canRetry, canManageWorke
       }
       const controller = new AbortController();
       inFlight = controller;
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+      const deadline = requestDeadline(20_000, controller.signal);
+      const signal = deadline.signal;
       try {
         const next = await mediaProcessingApi.summary(signal);
         if (cancelled) return;
@@ -77,6 +79,7 @@ export default function MediaProcessingPanel({ visible, canRetry, canManageWorke
       } catch (caught) {
         if (!cancelled) setError(caught.message || t('Obaveštenja o slikama trenutno nisu dostupna.'));
       } finally {
+        deadline.dispose();
         inFlight = undefined;
         if (!cancelled && !document.hidden) {
           if (dirty) {
