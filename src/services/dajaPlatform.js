@@ -444,8 +444,8 @@ export const authApi = {
   verifyEmail(token) {
     if (token) {
       return apiRequest(
-        `/customer-auth/email/verify?token=${encodeURIComponent(token)}`,
-        { method: 'GET', auth: false },
+        '/customer-auth/email/verify',
+        { method: 'POST', auth: false, body: { token } },
       );
     }
     return Promise.reject(
@@ -1180,21 +1180,11 @@ function checkoutAttemptHeaders(attempt) {
 
 export const ordersApi = {
   claim(id, claimToken) { return apiRequest(`/orders/${encodeURIComponent(id)}/claim`, { method: 'POST', body: { claimToken } }); },
-  async create(payload) {
-    const data = await apiRequest('/orders', {
-      method: 'POST',
-      auth: true,
-      body: payload,
-    });
-    if (typeof data === 'string') {
-      throw new Error('DAJA orders API je vratio tekst/HTML umesto JSON-a.');
-    }
-    return normalizeOrder(data?.order || data);
-  },
-  async createAttempt(payload, attempt) {
+  async createAttempt(payload, attempt, signal) {
+    const timeout = AbortSignal.timeout(25_000);
     const data = await apiRequest('/orders/attempt', {
       method: 'POST', body: payload, headers: checkoutAttemptHeaders(attempt),
-      signal: AbortSignal.timeout(25_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const order = normalizeOrder(data?.order || data);
     if (!order?.docId) throw new Error('Prijem porudžbine još nije potvrđen.');
@@ -1218,18 +1208,27 @@ export const ordersApi = {
     const data = await apiRequest('/admin/orders', { staff: true, signal });
     return toArrayPayload(data).map(normalizeOrder);
   },
+  async minePage(query, signal) {
+    const data = await apiRequest('/orders/me/page', { query, signal });
+    return { items: data.items.map(normalizeOrder), nextCursor: data.nextCursor };
+  },
+  async adminPage(query, signal) {
+    const data = await apiRequest('/admin/orders/page', { staff: true, query, signal });
+    return { items: data.items.map(normalizeOrder), nextCursor: data.nextCursor };
+  },
   retryEmail(orderId, deliveryId) {
     return apiRequest(`/admin/orders/${encodeURIComponent(orderId)}/emails/${encodeURIComponent(deliveryId)}/retry`, {
       method: 'POST',
       staff: true,
     });
   },
-  updateStatus(id, status) {
-    return apiRequest(`/admin/orders/${encodeURIComponent(id)}/status`, {
+  async updateStatus(id, status, expectedVersion) {
+    const data = await apiRequest(`/admin/orders/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       staff: true,
-      body: { status },
+      body: { status, expectedVersion },
     });
+    return normalizeOrder(data);
   },
   markAsRead(id) {
     return apiRequest(`/admin/orders/${encodeURIComponent(id)}/read`, {

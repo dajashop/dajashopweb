@@ -1,6 +1,6 @@
 import { translate } from '../localization/translate.js';
 import { pathLanguage } from '../localization/paths.js';
-import { safeApiErrorMessage } from './publicApiError.js';
+import { responseErrorMetadata, safeApiErrorMessage } from './publicApiError.js';
 
 const DEFAULT_BASE_URL = 'https://daja-platform-api.onrender.com/api/v1';
 const API_BASE_URL = (
@@ -377,6 +377,7 @@ export async function apiRequest(path, options = {}) {
     retry = true,
     signal,
   } = options;
+  signal?.throwIfAborted();
 
   const requestHeaders = { ...headers };
   // Public endpoints must not touch browser storage before the visitor makes
@@ -388,6 +389,7 @@ export async function apiRequest(path, options = {}) {
       ? await currentStaffAccessToken()
       : await currentCustomerAccessToken();
   if (auth && token) requestHeaders.Authorization = `Bearer ${token}`;
+  signal?.throwIfAborted();
 
   let requestBody = body;
   if (
@@ -432,11 +434,7 @@ export async function apiRequest(path, options = {}) {
 
   const rawData = await parseResponse(response);
   if (!response.ok) {
-    const error = new Error(publicErrorMessage(response, rawData));
-    error.status = response.status;
-    error.code = rawData?.code || rawData?.error?.code;
-    if (error.code === 'CHECKOUT_PRICE_CHANGED' || error.code === 'CHECKOUT_TOTAL_CHANGED') error.details = rawData?.error?.details;
-    throw error;
+    throw Object.assign(new Error(publicErrorMessage(response, rawData)), responseErrorMetadata(response, rawData));
   }
   return unwrapEnvelope(rawData);
 }

@@ -189,7 +189,14 @@ export default function AdminOrders() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [pages, setPages] = useState(1);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [query, setQuery] = useState({});
+  const [orderNumber, setOrderNumber] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
   const [expandedOrderId, setExpandedOrderId] = useState(null);
+  const [statusError, setStatusError] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
 
   // NOVO: State za Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -199,21 +206,26 @@ export default function AdminOrders() {
   useEffect(() => {
     setLoading(true); setLoadError('');
     const unsub = ordersService.subscribe(
-      (data) => {
-        setOrders(data);
+      (page) => {
+        setOrders(page.items);
+        setNextCursor(page.nextCursor);
+        setLoadError('');
         setLoading(false);
       },
-      (err) => { setLoadError(err.message || 'Porudžbine nisu učitane.'); setLoading(false); }
+      (err) => { setLoadError(err.message || 'Porudžbine nisu učitane.'); setLoading(false); },
+      query,
+      pages
     );
     return () => unsub();
-  }, [revision]);
+  }, [revision, query, pages]);
 
   // NOVO: 2a. Iniciranje promene (Samo otvara modal)
   const initiateStatusChange = (
     orderId,
     newStatus,
     currentStatus,
-    customerName
+    customerName,
+    expectedVersion
   ) => {
     if (newStatus === currentStatus) return;
 
@@ -222,30 +234,41 @@ export default function AdminOrders() {
       newStatus,
       oldStatus: currentStatus,
       customerName,
+      expectedVersion,
     });
     setIsModalOpen(true);
   };
 
   // NOVO: 2b. Potvrda promene (Izvršava logiku koja je pre bila direktna)
   const confirmStatusChange = async () => {
-    if (!pendingChange) return;
+    if (!pendingChange || savingStatus) return;
 
-    const { orderId, newStatus } = pendingChange;
-    const oldOrders = [...orders];
-
-    // Odmah ažuriraj UI da se vidi promena
-    setOrders(
-      orders.map((o) => (o.docId === orderId ? { ...o, status: newStatus } : o))
-    );
-
+    const { orderId, newStatus, expectedVersion } = pendingChange;
+    setSavingStatus(true);
+    setStatusError('');
     try {
-      await ordersService.updateStatus(orderId, newStatus);
+      if (expectedVersion == null) throw new Error('Osvežite porudžbinu pre promene statusa.');
+      const updated = await ordersService.updateStatus(orderId, newStatus, expectedVersion);
+      setOrders(current => current.map(order => order.docId === orderId ? { ...order, ...updated } : order));
+    } catch (error) {
+      if (error.code === 'ORDER_VERSION_CONFLICT') {
+        const { currentStatus, currentVersion } = error.details || {};
+        if (typeof currentStatus === 'string') {
+          setOrders(current => current.map(order => order.docId === orderId
+            ? { ...order, status: currentStatus, version: currentVersion }
+            : order));
+        }
+        setStatusError(currentStatus
+          ? `Status je u međuvremenu promenjen u „${currentStatus}“. Proverite ga pre ponovnog upisa.`
+          : 'Status je u međuvremenu promenjen. Proverite ga pre ponovnog upisa.');
+      } else {
+        setStatusError(error.message || 'Greška pri promeni statusa.');
+      }
+    } finally {
+      setRevision(value => value + 1);
+      setSavingStatus(false);
       setIsModalOpen(false);
       setPendingChange(null);
-    } catch (error) {
-      setOrders(oldOrders); // Vrati na staro ako pukne
-      alert('Greška pri promeni statusa.');
-      setIsModalOpen(false);
     }
   };
 
@@ -262,12 +285,11 @@ export default function AdminOrders() {
 
     // Ako otvaramo porudžbinu koja NIJE pročitana, označi je u bazi kao pročitanu
     if (isExpanding && !order.isRead) {
-      const previousOrders = orders;
       setOrders((current) => current.map((item) => item.docId === order.docId ? { ...item, isRead: true } : item));
       try {
         await ordersService.markAsRead(order.docId);
       } catch (error) {
-        setOrders(previousOrders);
+        setOrders(current => current.map(item => item.docId === order.docId ? { ...item, isRead: false } : item));
         console.error('Failed to mark as read', error);
       }
     }
@@ -289,8 +311,6 @@ export default function AdminOrders() {
     }
   };
 
-  if (loadError && !orders.length) return <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{loadError} <button onClick={() => setRevision(value => value + 1)}>Pokušaj ponovo</button></p>;
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -303,9 +323,37 @@ export default function AdminOrders() {
           <Package className="shrink-0 text-neutral-500" /> Upravljanje Porudžbinama
         </h2>
         <span className="text-sm text-neutral-500 font-medium bg-neutral-50 px-3 py-1 rounded-full border border-neutral-100">
-          Ukupno: {orders.length}
+          Učitano: {orders.length}
         </span>
       </div>
+
+      <form className="flex flex-wrap items-end gap-3 border-b border-neutral-100 p-4" onSubmit={(event) => {
+        event.preventDefault();
+        setOrders([]);
+        setNextCursor(null);
+        setPages(1);
+        setQuery({ orderNumber: orderNumber.trim(), status: filterStatus });
+      }}>
+        <label className="flex flex-col gap-1 text-sm">
+          Oznaka porudžbine
+          <input className="rounded-lg border border-neutral-300 px-3 py-2" value={orderNumber}
+            maxLength={80} onChange={event => setOrderNumber(event.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Status
+          <select className="rounded-lg border border-neutral-300 px-3 py-2" value={filterStatus}
+            onChange={event => setFilterStatus(event.target.value)}>
+            <option value="">Svi statusi</option>
+            {STATUS_OPTIONS.map(value => <option key={value}>{value}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="rounded-lg border border-neutral-300 px-3 py-2 text-sm">Pretraži</button>
+      </form>
+      {statusError && <p role="alert" className="bg-amber-50 p-4 text-sm text-amber-900">{statusError}</p>}
+      {loadError && <p role="alert" className="p-4 text-sm text-red-700">{loadError}{' '}
+        <button onClick={() => setRevision(value => value + 1)}>Pokušaj ponovo</button>
+      </p>}
+      {!loading && !loadError && !orders.length && <p className="p-4 text-sm text-neutral-600">Nema porudžbina.</p>}
 
       {/* TABELA */}
       <div className="overflow-x-auto">
@@ -368,7 +416,8 @@ export default function AdminOrders() {
                           order.docId,
                           e.target.value,
                           order.status,
-                          `${order.customer.name} ${order.customer.surname}`
+                          `${order.customer?.name || ''} ${order.customer?.surname || ''}`,
+                          order.version
                         )
                       }
                       onClick={(e) => e.stopPropagation()}
@@ -637,6 +686,11 @@ export default function AdminOrders() {
           </tbody>
         </table>
       </div>
+
+      {nextCursor && <div className="border-t border-neutral-100 p-4">
+        <button type="button" disabled={loading} className="rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          onClick={() => { setLoading(true); setPages(value => value + 1); }}>Učitaj starije</button>
+      </div>}
 
       {/* NOVO: Confirmation Modal */}
       <ConfirmModal

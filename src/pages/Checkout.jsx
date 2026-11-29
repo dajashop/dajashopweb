@@ -20,6 +20,33 @@ import { formatDeliveryAddress, sameDeliveryAddress, savedAddressFields } from '
 import SEOHead from '../components/seo/SEOHead.jsx';
 import './Checkout.css';
 import './CheckoutFlow.css';
+const CHECKOUT_ACTION_MS = 50_000;
+const PENDING_ORDER_MESSAGE = 'Prijem porudžbine još nije potvrđen. Pokušajte ponovo da proverite isti zahtev.';
+
+function beforeCheckoutDeadline(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(signal.reason);
+    signal.addEventListener('abort', aborted, { once: true });
+    if (signal.aborted) aborted();
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
+  });
+}
+
+function waitToRetryCheckout(ms, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const aborted = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', aborted);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', aborted, { once: true });
+  });
+}
+
 const addressFields = ['address','city','postalCode'];
 const fieldsToSkipForStep = target => target === 1 ? addressFields : [];
 const noAddresses = [];
@@ -176,10 +203,16 @@ export default function Checkout() {
    setBusy(true);
    setError('');
    let attempt = readCheckoutAttempt(accountId);
+   const expiresAt = performance.now() + CHECKOUT_ACTION_MS;
+   const deadline = AbortSignal.timeout(CHECKOUT_ACTION_MS);
+   const withinDeadline = promise => beforeCheckoutDeadline(promise, deadline);
+   let mayHaveSubmitted = Boolean(attempt);
    const isCurrent = () => checkoutActive.current && checkoutContext.current.accountId === accountId;
    try {
+     if (!(await withinDeadline(health.checkAvailability()))) throw new Error(CHECKOUT_UNAVAILABLE_MESSAGE);
+     if (!isCurrent()) return;
      if (attempt) {
-       const receipt = await ordersApi.recoverAttempt(attempt);
+       const receipt = await withinDeadline(ordersApi.recoverAttempt(attempt, deadline));
        if (!isCurrent()) return;
        if (receipt) {
          await acceptOrder(receipt, attempt, accountId, isCurrent);
@@ -187,34 +220,38 @@ export default function Checkout() {
        }
      }
      if (!items.length) throw new Error('Vaša korpa je prazna.');
-     if (!(await health.checkAvailability())) throw new Error(CHECKOUT_UNAVAILABLE_MESSAGE);
-     if (!isCurrent()) return;
      const payload = {
        customer: { ...form.formData, address, uid: user?.uid || 'guest' },
        items, confirmCatalogPrice: true, termsVersion: LEGAL_POLICY_VERSION, subtotal: total, discountAmount: discount, subtotalAfterDiscount: total - discount,
        shippingCost: shipping, finalTotal: amount, promoCode: promo.appliedPromo?.code || null,
        shippingMethod: 'courier', paymentMethod: 'cod', note,
      };
-     if (!attempt && !health.supportsCheckoutAttempts()) {
-       const result = await ordersApi.create(payload);
-       await acceptOrder(result, null, accountId, isCurrent);
-       return;
-     }
      let submittedCartHash;
      if (attempt) {
-       submittedCartHash = await checkoutCartHash(items, attempt.proof);
+       submittedCartHash = await withinDeadline(checkoutCartHash(items, attempt.proof));
      } else {
-       attempt = await beginCheckoutAttempt(accountId, items);
+       attempt = await withinDeadline(beginCheckoutAttempt(accountId, items));
        submittedCartHash = attempt.cartHash;
      }
      if (!isCurrent()) return;
+     const submit = () => withinDeadline(ordersApi.createAttempt(payload, attempt, deadline));
+     mayHaveSubmitted = true;
      let result;
      try {
-       result = await ordersApi.createAttempt(payload, attempt);
+       try {
+         result = await submit();
+       } catch (error) {
+         const delay = error.retryAfterMs;
+         if (error.status !== 429 || !Number.isFinite(delay) || performance.now() + delay >= expiresAt) throw error;
+         await waitToRetryCheckout(delay, deadline);
+         if (!isCurrent()) return;
+         result = await submit();
+       }
      } catch (error) {
-       if (error.status && error.status < 500 && error.code !== 'CHECKOUT_ATTEMPT_CONFLICT') throw error;
-       const receipt = await ordersApi.recoverAttempt(attempt).catch(() => null);
-       if (!receipt) throw new Error('Prijem porudžbine još nije potvrđen. Pokušajte ponovo da proverite isti zahtev.');
+       if (error.status && error.status < 500 &&
+           !['CHECKOUT_ATTEMPT_CONFLICT', 'CHECKOUT_ATTEMPT_UNAVAILABLE'].includes(error.code)) throw error;
+       const receipt = !deadline.aborted && await withinDeadline(ordersApi.recoverAttempt(attempt, deadline)).catch(() => null);
+       if (!receipt) throw Object.assign(new Error(PENDING_ORDER_MESSAGE), { requestId: error.requestId });
        await acceptOrder(receipt, attempt, accountId, isCurrent);
        return;
      }
@@ -229,7 +266,13 @@ export default function Checkout() {
            checkoutContext.current.items === items) {
          dispatch({ type: 'REPRICE', prices, items });
        }
-       setError(t(error.message) || t(CHECKOUT_UNAVAILABLE_MESSAGE));
+       const message = deadline.aborted
+         ? (mayHaveSubmitted ? PENDING_ORDER_MESSAGE : CHECKOUT_UNAVAILABLE_MESSAGE)
+         : error.message;
+       const support = error.requestId && (!error.status || error.status >= 500)
+         ? ` ${t('ID zahteva')}: ${error.requestId}`
+         : '';
+       setError((t(message) || t(CHECKOUT_UNAVAILABLE_MESSAGE)) + support);
      }
    } finally {
      lock.current = false;

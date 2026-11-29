@@ -1,7 +1,7 @@
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { isEmailLinkToken, isInvalidEmailLink } from '../utils/emailErrors.js';
 import { useEmailLinkRequest } from '../hooks/useEmailLinkRequest.js';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -31,6 +31,7 @@ export default function VerifyEmail() {
   const [resendState, setResendState] = useState('idle');
   const verificationToken = searchParams.get('token');
   const beginRequest = useEmailLinkRequest(verificationToken);
+  const verification = useRef(null);
 
   useEffect(() => {
     setResendState('idle');
@@ -42,8 +43,10 @@ export default function VerifyEmail() {
 
     let cancelled = false;
     setStatus('loading');
-    authApi
-      .verifyEmail(verificationToken)
+    if (verification.current?.token !== verificationToken || verification.current.retry !== retry) {
+      verification.current = { token: verificationToken, retry, promise: authApi.verifyEmail(verificationToken) };
+    }
+    verification.current.promise
       .then(() => {
         if (cancelled) return;
         setStatus('success');

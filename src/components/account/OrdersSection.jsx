@@ -1,5 +1,5 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth.js';
 import { motion } from 'framer-motion';
 import { Package } from 'lucide-react';
@@ -14,34 +14,57 @@ function OrdersSection() {
   const { t: translateText } = useStorefront();
 
   const { user } = useAuth();
+  const customerId = user?.id || user?.uid;
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [error, setError] = useState(false);
+  const request = useRef(null);
 
   useEffect(() => {
-    if (!user || !user.email) {
+    const controller = new AbortController();
+    request.current = controller;
+    setOrders([]);
+    setNextCursor(null);
+    setError(false);
+    if (!customerId) {
       setLoading(false);
       return;
     }
 
-    let cancelled = false;
+    setLoading(true);
     ordersApi
-      .mine()
-      .then((fetchedOrders) => {
-        if (cancelled) return;
-        setOrders(fetchedOrders);
-        setLoading(false);
+      .minePage({}, AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]))
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        setOrders(page.items);
+        setNextCursor(page.nextCursor);
       })
-      .catch((error) => {
-        console.error('Greska pri ucitavanju porudzbina:', error);
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => { if (!controller.signal.aborted) setError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+    return () => controller.abort();
+  }, [customerId]);
 
-  if (loading) return <AccountSectionSkeleton section="orders" />;
+  async function loadOlder() {
+    const controller = request.current;
+    if (!controller || loading || !customerId) return;
+    setError(false);
+    setLoading(true);
+    try {
+      const page = await ordersApi.minePage({ cursor: nextCursor },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]));
+      if (controller.signal.aborted) return;
+      setOrders(current => [...new Map([...current, ...page.items].map(order => [order.docId, order])).values()]);
+      setNextCursor(page.nextCursor);
+    } catch {
+      if (!controller.signal.aborted) setError(true);
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+
+  if (loading && !orders.length) return <AccountSectionSkeleton section="orders" />;
 
   return (
     <motion.div
@@ -57,7 +80,10 @@ function OrdersSection() {
              {translateText(' ')}
       </div>
            {translateText(' ')}
-      {orders.length === 0 ? (
+      {error ? <p role="alert">{translateText('Porudžbine nisu učitane.')}{' '}
+        <button type="button" onClick={loadOlder}>{translateText('Pokušaj ponovo')}</button>
+      </p> : null}
+      {orders.length === 0 && !error ? (
         <div className="empty-state flex flex-col items-center justify-center py-12 text-center border border-dashed border-[var(--color-border)] rounded-2xl bg-[var(--color-surface)]">
                    {translateText(' ')}
           <Package
@@ -72,7 +98,7 @@ function OrdersSection() {
           </p>
                  {translateText(' ')}
         </div>
-      ) : (
+      ) : orders.length > 0 ? (
         <div className="orders-list space-y-4">
                    {translateText(' ')}
           {orders.map((order) => (
@@ -80,7 +106,11 @@ function OrdersSection() {
           ))}
                  {translateText(' ')}
         </div>
-      )}
+      ) : null}
+      {nextCursor && !error && <button type="button" disabled={loading} onClick={loadOlder}
+        className="mt-4 rounded-lg border border-[var(--color-border)] px-4 py-2">
+        {translateText('Učitaj starije')}
+      </button>}
          {translateText(' ')}
     </motion.div>
   );

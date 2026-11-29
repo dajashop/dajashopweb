@@ -9,7 +9,6 @@ export function useCheckoutAvailability() {
   const [isChecking, setIsChecking] = useState(false);
   const mounted = useRef(false);
   const request = useRef(null);
-  const supportsAttempts = useRef(false);
 
   const markUnavailable = useCallback(() => {
     const previous = request.current;
@@ -48,9 +47,9 @@ export function useCheckoutAvailability() {
         const body = response.ok && response.headers.get('content-type')?.includes('application/json')
           ? await response.json() : null;
         const readiness = body?.data || body;
-        const available = readiness?.status === 'ok' && navigator.onLine !== false;
+        const available = readiness?.status === 'ok' && readiness?.checkoutAttempts === true &&
+          navigator.onLine !== false;
         if (!isCurrent()) return false;
-        supportsAttempts.current = available && readiness?.checkoutAttempts === true;
         setAvailability(available ? 'available' : 'unavailable');
         return available;
       } catch {
@@ -101,6 +100,5 @@ export function useCheckoutAvailability() {
 
   return {
     availability, isChecking, checkAvailability, markUnavailable,
-    supportsCheckoutAttempts: () => supportsAttempts.current,
   };
 }

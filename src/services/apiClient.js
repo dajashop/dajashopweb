@@ -1,5 +1,5 @@
 import * as legacy from './apiClientLegacy.js';
-import { safeApiErrorMessage } from './publicApiError.js';
+import { responseErrorMetadata, safeApiErrorMessage } from './publicApiError.js';
 import { translate } from '../localization/translate.js';
 import { pathLanguage } from '../localization/paths.js';
 
@@ -49,12 +49,7 @@ async function read(response) {
   const body = /application\/json/i.test(response.headers.get('content-type') || '') ? await response.json() : await response.text();
   if (!response.ok) {
     const error = new Error(translate(safeApiErrorMessage(response.status, body), typeof window === 'undefined' ? 'sr' : pathLanguage(window.location.pathname)));
-    error.status = response.status; error.code = body?.error?.code;
-    if (error.code === 'CHECKOUT_PRICE_CHANGED' || error.code === 'CHECKOUT_TOTAL_CHANGED') error.details = body.error.details;
-    const retryAfter = response.headers.get('Retry-After');
-    const seconds = Number(retryAfter);
-    error.retryAfterMs = retryAfter && Number.isFinite(seconds) ? Math.max(1000, seconds * 1000) : 60_000;
-    throw error;
+    throw Object.assign(error, responseErrorMetadata(response, body));
   }
   return unpack(body);
 }
@@ -184,6 +179,7 @@ export async function resumeAuthSession() {
 export async function apiRequest(path, options = {}) {
   if (!BROWSER_SESSIONS_ENABLED) return legacy.apiRequest(path, options);
   const { method = 'GET', query, body, headers = {}, auth = true, staff: staffRequest = false, retry = true, signal } = options;
+  signal?.throwIfAborted();
   const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
   const changesSession = mutation && (
     /^\/customer-auth\/(?:login|register|logout)$/.test(path) ||
@@ -193,6 +189,7 @@ export async function apiRequest(path, options = {}) {
   if (auth || mutation) await initializeBrowserSession();
   if (auth && customer && !changesSession && expiresAt <= Date.now() + 30_000 && !path.startsWith('/customer-auth/refresh')) await refreshCustomer();
   if (auth && staffRequest && (!staff || staffExpiresAt <= Date.now() + 30_000)) await refreshStaff();
+  signal?.throwIfAborted();
   const url = new URL(`${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`, window.location.origin);
   for (const [key, value] of Object.entries(query || {})) {
     if (value == null || value === '') continue;
@@ -211,6 +208,7 @@ export async function apiRequest(path, options = {}) {
     credentials: auth || mutation ? 'same-origin' : 'omit', signal
   });
   if (response.status === 401 && auth && retry && !changesSession) {
+    signal?.throwIfAborted();
     if (staffRequest) await refreshStaff(); else await refreshCustomer();
     return apiRequest(path, { ...options, retry: false });
   }

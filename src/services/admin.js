@@ -7,7 +7,7 @@ import {
 } from './dajaPlatform';
 
 export const ordersService = {
-  subscribe(onData, onError) {
+  subscribe(onData, onError, query, pages) {
     let cancelled = false;
     let connected = false;
     let refreshAgain = false;
@@ -26,8 +26,15 @@ export const ordersService = {
       inFlight = controller;
       const timeout = setTimeout(() => controller.abort(), 20_000);
       try {
-        const items = await ordersApi.adminList(controller.signal);
-        if (!cancelled) onData(items);
+        const items = new Map();
+        let nextCursor = null;
+        for (let page = 0; page < pages; page += 1) {
+          const result = await ordersApi.adminPage({ ...query, cursor: nextCursor }, controller.signal);
+          for (const item of result.items) items.set(item.docId, item);
+          nextCursor = result.nextCursor;
+          if (!nextCursor) break;
+        }
+        if (!cancelled) onData({ items: [...items.values()], nextCursor });
       } catch (error) {
         if (!cancelled) onError?.(error);
       } finally {
