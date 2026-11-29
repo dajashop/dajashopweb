@@ -191,7 +191,9 @@
 .flow-save-notice { margin: 12px 0 0; font-size: 14px; }
 .flow-save-notice:first-child { margin-top: 0; }
 .flow-save-notice[role="alert"] { color: #9d241c; }
-@media(min-width:1024px) { .flow-summary { margin-top:72px; } }
+@media (min-width: 1024px) {
+  .flow-summary, .flow-confirmation .flow-left { margin-top: 72px; }
+}
 @media(max-width:1023px) { .checkout-flow { padding-bottom:24px; } .app-checkout > main { padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)) !important; } }
 
 .app-checkout > main.container { width: min(1360px, 78.2%); }
@@ -224,20 +226,20 @@ html:has(.flow-confirmation) { overflow-anchor: none; }
 .flow-receipt-tick { stroke: white; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .flow-action-spinner { animation: flow-spin 800ms linear infinite; }
+  .flow-action-spinner { animation: flow-spin 1s linear infinite; }
   @keyframes flow-spin { to { transform: rotate(1turn); } }
   .flow-received .flow-receipt-ring {
     stroke-dasharray: 1;
-    animation: flow-draw-stroke 360ms ease-out both;
+    animation: flow-draw-stroke 520ms ease-out both;
   }
   .flow-received .flow-receipt-fill {
-    animation: flow-fill-circle 240ms 260ms cubic-bezier(.2,.7,.3,1) both;
+    animation: flow-fill-circle 350ms 380ms cubic-bezier(.2,.7,.3,1) both;
   }
   .flow-received .flow-receipt-tick {
     stroke-dasharray: 1;
-    animation: flow-draw-stroke 240ms 440ms ease-out both;
+    animation: flow-draw-stroke 350ms 650ms ease-out both;
   }
-  .flow-received .flow-success-copy { animation: flow-receipt-copy 200ms ease-out both; }
+  .flow-received .flow-success-copy { animation: flow-receipt-copy 290ms ease-out both; }
   .flow-received .flow-review { animation: none; }
   @keyframes flow-draw-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes flow-fill-circle { from { transform: scale(0); } to { transform: scale(1); } }
