@@ -1,7 +1,8 @@
 import { searchProductHref } from '../../utils/searchProductHref.js';
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import { ArrowUpRight, ArrowRight, PackageSearch, RefreshCw, Search, Watch, X } from 'lucide-react';
+import { forgetSearch } from '../../services/recentSearches.js';
+import { ArrowUpRight, ArrowRight, History, PackageSearch, RefreshCw, Search, Watch, X } from 'lucide-react';
 
 
 export function SearchProductRow({ product, ...props }) {
@@ -23,7 +24,20 @@ const categories = [
   { label: 'Daljinski', href: '/daljinski' }, { label: 'Baterije', href: '/baterije' }
 ];
 
-export default function SearchSuggestions({ data, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
+const queryCollator = new Intl.Collator('sr-Latn', { usage: 'search', sensitivity: 'base' });
+
+function SuggestedPhrase({ phrase, query }) {
+  const typed = query.trim();
+  for (let i = 0; i <= phrase.length - typed.length; i++) {
+    const match = phrase.slice(i, i + typed.length);
+    if (queryCollator.compare(match, typed) === 0) {
+      return <><strong>{phrase.slice(0, i)}</strong>{match}<strong>{phrase.slice(i + typed.length)}</strong></>;
+    }
+  }
+  return <strong>{phrase}</strong>;
+}
+
+export default function SearchSuggestions({ data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
   const { t: translateText, localizePath } = useStorefront();
 
   const hasQuery = query.trim().length >= 2;
@@ -39,10 +53,35 @@ export default function SearchSuggestions({ data, loading, error, retry, query, 
       onMouseEnter: () => { if (!loading) onActive(position); },
       onClick: event => { if (loading) { event.preventDefault(); return; } onClick(event); } };
   };
-  const link = (href) => option((event) => {
+  const link = (href, follow = () => onNavigate(href)) => option((event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault(); onNavigate(href);
+    event.preventDefault(); follow();
   });
+  const searchLink = (phrase) => {
+    const href = '/search?q=' + encodeURIComponent(phrase);
+    return { href: localizePath(href), ...link(href, () => onSearch(phrase)) };
+  };
+  const recentLinks = !query.trim() ? recent.map(({ q }) => searchLink(q)) : [];
+  const history = recentLinks.length > 0 && <section className="search-query-list">
+    <div className="search-query-list__heading">
+      <h3>{translateText('Nedavne pretrage')}</h3>
+      <button type="button" {...option(() => forgetSearch())}>{translateText('Obriši sve')}</button>
+    </div>
+    {recent.map(({ q }, i) => <div className="search-query-list__row" key={q}>
+      <a {...recentLinks[i]}><History size={16} aria-hidden="true" /><span>{q}</span></a>
+      <button type="button" aria-label={translateText('Ukloni pretragu {query}', { query: q })}
+        {...option(() => forgetSearch(q))}><X size={15} aria-hidden="true" /></button>
+    </div>)}
+  </section>;
+  const suggestedQueries = hasQuery && !loading && !error && data?.querySuggestions?.length > 0 &&
+    <section className="search-query-list">
+      <h3>{translateText('Predlozi pretrage')}</h3>
+      {data.querySuggestions.map(phrase => <div className="search-query-list__row" key={phrase}>
+        <a {...searchLink(phrase)}><Search size={16} aria-hidden="true" />
+          <span><SuggestedPhrase phrase={phrase} query={query} /></span>
+        </a>
+      </div>)}
+    </section>;
   const renderLeft = () => <aside className="live-search__facets" aria-label={translateText("Brendovi, kolekcije i filteri")}>
     {order.filter((kind) => groups[kind]?.length).map((kind) => <section className="live-search__group" key={kind} aria-label={translateText(titles[kind])}>
       <h3>{translateText(titles[kind])}</h3>
@@ -64,6 +103,12 @@ export default function SearchSuggestions({ data, loading, error, retry, query, 
           {data?.conditions?.length > 0 && <div className="live-search__conditions" aria-label={translateText("Prepoznati uslovi")}>{data.conditions.map(condition=><button type="button" key={condition.id} {...option(()=>onCorrect(condition.query))} aria-label={translateText(`Ukloni uslov: ${condition.label}`)}>{translateText(condition.label)}<X size={12}/></button>)}</div>}
           {noResults && <div className="live-search__feedback" role="status" aria-live="polite">
             <div className="live-search__empty"><PackageSearch size={22} aria-hidden="true" /><span>{translateText(data.message || 'Nema rezultata za ovu pretragu.')}</span></div>
+            {data.relaxations?.length > 0 && <div className="live-search__corrections">
+              {data.relaxations.map(item => <button type="button" key={item.query} className="live-search__correction"
+                {...option(() => onSearch(item.query))}>
+                {translateText('Ukloni uslov „{label}“', { label: translateText(item.label) })} ({item.count})
+              </button>)}
+            </div>}
             {data.corrections?.length > 0 && <div className="live-search__corrections"><span>{translateText("Da li ste mislili…?")}</span>{data.corrections.map((item) => <button type="button" key={item.query} className="live-search__correction" {...option(() => onCorrect(item.query))}>{translateText(item.label)}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>}
           </div>}
           {(data?.items?.length > 0 || suggestedProducts.length > 0) && <>
@@ -77,11 +122,13 @@ export default function SearchSuggestions({ data, loading, error, retry, query, 
   if (hasQuery && data?.intent === 'products') { right = renderRight(); left = renderLeft(); }
   else { left = renderLeft(); right = renderRight(); }
   const seeAllHref = `/search?q=${encodeURIComponent(query.trim())}${literal?'&literal=yes':''}`;
-  const allProps = hasQuery && data && !loading && !error ? link(seeAllHref) : null;
+  const allProps = hasQuery && data && !loading && !error ? link(seeAllHref, () => onSearch(query, literal)) : null;
   return <>
     <div className="live-search__body" data-lenis-prevent>
       <h2 className="sr-only">{translateText("Pretraga proizvoda i odeljenja")}</h2>
       {error && <div className="live-search__error" role="alert">{translateText("Pretraga trenutno nije dostupna.")}<button type="button" onClick={retry}><RefreshCw size={14} />{translateText(" Pokušaj ponovo")}</button></div>}
+      {history}
+      {suggestedQueries}
       <div className={`live-search__layout ${hasQuery ? '' : 'is-idle'}`}>{translateText(left)}{translateText(right)}</div>
     </div>
     {allProps && <footer className="live-search__footer">

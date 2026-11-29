@@ -240,6 +240,12 @@ export const cookieInventory = {
       "title": "Podešavanja DAJA Shopa",
       "entries": [
         {
+          "name": "dajashop_recent_searches_v1",
+          "type": "localStorage",
+          "duration": "30 dana od poslednjeg izbora stavke",
+          "purpose": "Pamti do pet potvrđenih pretraga samo na ovom uređaju. Stavke možete obrisati u pretrazi."
+        },
+        {
           "name": "theme",
           "type": "localStorage",
           "duration": "180 dana",

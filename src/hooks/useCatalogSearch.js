@@ -51,7 +51,7 @@ function acquire(key, params, staff) {
   } };
 }
 
-export default function useCatalogSearch({ q = '', mode = 'suggestions', department, sort = 'relevance', cursor, immediate = false, enabled = true, literal = false }) {
+export default function useCatalogSearch({ q = '', mode = 'suggestions', department, sort = 'relevance', cursor, facets = '', stock = false, min, max, immediate = false, enabled = true, literal = false }) {
   const { hasDecision } = useConsent();
   const staffScope = useStaffCatalogScope();
   const [state, setState] = useState({ data: null, loading: false, error: null });
@@ -59,7 +59,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
   const retry = useCallback(invalidate, []);
   const effectiveQuery = q.trim().slice(0, 120);
   const active = enabled && effectiveQuery.length >= 2;
-  const context = JSON.stringify([mode, department, sort, cursor, literal, staffScope]);
+  const context = JSON.stringify([mode, department, sort, cursor, facets, stock, min, max, literal, staffScope]);
   const key = JSON.stringify([effectiveQuery.toLowerCase(), context]);
   useEffect(() => {
     if (!active) { setState({ data: null, loading: false, error: null }); return undefined; }
@@ -74,7 +74,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     let request;
     const delay = mode === 'suggestions' && !immediate ? 60 : 0;
     const timer = window.setTimeout(async () => {
-      request = acquire(key, { q: effectiveQuery, mode, compact: mode === 'suggestions' ? 'yes' : undefined, department, sort, cursor, literal: literal ? 'yes' : 'no' }, Boolean(staffScope));
+      request = acquire(key, { q: effectiveQuery, mode, compact: mode === 'suggestions' ? 'yes' : undefined, department, sort, cursor, facets: facets || undefined, stock: stock ? 'yes' : undefined, min, max, literal: literal ? 'yes' : 'no' }, Boolean(staffScope));
       try {
         const data = await request.promise;
         if (!cancelled && revision === generation) setState({ key, context, revision, data, loading: false, error: null });
@@ -83,7 +83,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
       }
     }, delay);
     return () => { cancelled = true; window.clearTimeout(timer); request?.release(); };
-  }, [active, key, context, effectiveQuery, immediate, mode, department, sort, cursor, literal, staffScope, attempt]);
+  }, [active, key, context, effectiveQuery, immediate, mode, department, sort, cursor, facets, stock, min, max, literal, staffScope, attempt]);
   useEffect(() => {
     if (!active) return undefined;
     const notify = () => setAttempt(value => value + 1);

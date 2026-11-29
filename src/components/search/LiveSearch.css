@@ -109,3 +109,37 @@ html.mobile-search-open #root { visibility: hidden; }
 .live-search__matches.is-updating .live-search__product-grid { opacity: .6; }
 .live-search__product-grid { transition: opacity 120ms ease; }
 @media (prefers-reduced-motion: reduce) { .live-search__product-grid { transition: none; } }
+
+.search-query-list { margin: 0 0 20px; }
+.search-query-list__heading, .search-query-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.search-query-list__heading h3 { margin: 0; }
+.search-query-list__row { border-bottom: 1px solid #edeef2; }
+.search-query-list__row a {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
+}
+.search-query-list__row svg { flex-shrink: 0; color: #6c707a; }
+.search-query-list button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  color: #61646c;
+}
+.search-query-list__heading button { font-size: 12px; }
+.search-query-list__row strong { font-weight: 650; }
+.search-query-list :is(a, button):hover,
+.search-query-list :is(a, button)[aria-selected="true"] { background: #f3f6fc; }

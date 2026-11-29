@@ -4,6 +4,8 @@ import { createPortal, flushSync } from 'react-dom';
 import { Search, ArrowRight, ArrowLeft, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import useCatalogSearch from '../hooks/useCatalogSearch.js';
+import { rememberSearch, useRecentSearches } from '../services/recentSearches.js';
+import { useStaffCatalogScope } from '../hooks/useAuth.js';
 import SearchSuggestions from './search/SearchSuggestions.jsx';
 import './SearchBar.css';
 import './search/LiveSearch.css';
@@ -22,6 +24,8 @@ export default function SearchBar() {
   const navigate = useNavigate(); const location = useLocation();
   const id = `search-${useId().replace(/:/g, '')}`;
   const { data, loading, error, retry } = useCatalogSearch({ q, enabled: open, literal, immediate: pasted });
+  const staffScope = useStaffCatalogScope();
+  const recent = useRecentSearches(open && !staffScope);
   const hasValue = q.trim().length > 0;
   const close = useCallback(() => { setOpen(false); setActive(-1); }, []);
 
@@ -39,7 +43,13 @@ export default function SearchBar() {
     else inputRef.current?.blur();
   }
   function go(href) { close(); inputRef.current?.blur(); mobileInput.current?.blur(); navigate(href); }
-  function submit() { if (q.trim().length >= 2) go(`/search?q=${encodeURIComponent(q.trim())}${literal?'&literal=yes':''}`); }
+  function runSearch(value, exact = false) {
+    const query = value.trim();
+    if (query.length < 2) return;
+    if (!staffScope) rememberSearch(query);
+    go('/search?q=' + encodeURIComponent(query) + (exact ? '&literal=yes' : ''));
+  }
+  function submit() { runSearch(q, literal); }
   function typeQuery(event) {
     setPasted(event.nativeEvent.inputType === 'insertFromPaste' || event.nativeEvent.inputType === 'insertFromDrop');
     setLiteral(false);
@@ -70,7 +80,7 @@ export default function SearchBar() {
       if (selected) selected.click(); else submit();
     }
   }
-  useEffect(() => { setActive(-1); }, [q, data, loading]);
+  useEffect(() => { setActive(-1); }, [q, data, loading, recent]);
   useEffect(() => {
     close();
     if (location.pathname === '/search') { setQ(new URLSearchParams(location.search).get('q') || ''); setLiteral(new URLSearchParams(location.search).get('literal') === 'yes'); }
@@ -157,7 +167,7 @@ export default function SearchBar() {
     'aria-activedescendant': active >= 0 ? `${id}-option-${active}` : undefined, 'aria-label': translateText('Pretraži modele, brendove i kolekcije') };
   const content = <SearchSuggestions data={data} loading={loading} error={error} retry={retry} query={q}
     recommendations={data?.recommendations||[]}
-    onNavigate={go} onCorrect={correct} onLiteral={()=>setLiteral(true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
+    recent={recent} onSearch={runSearch} onNavigate={go} onCorrect={correct} onLiteral={()=>setLiteral(true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
   return <>
     <div ref={anchor} className={`searchNeo ${open ? 'is-focused' : ''} ${hasValue ? 'has-value' : ''}`} tabIndex={-1}>
       <Search className="s2__leading" size={18} aria-hidden="true" />

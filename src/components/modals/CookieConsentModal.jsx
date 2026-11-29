@@ -116,7 +116,7 @@ export default function CookieConsentModal({
               id="functional"
               title={translateText("Lokalno pamćenje")}
               count=""
-              description={translateText("Uz dozvolu pamtimo temu, predloge gravure i prikaz ponude do 180 dana, poslednji način prijave do 30 dana i poziciju kataloga tokom kartice. Keš proizvoda važi najviše 5 minuta. Kupovina radi i bez ovog pamćenja.")}
+              description={translateText("Ako dozvolite lokalno pamćenje, na ovom uređaju čuvamo do pet nedavnih pretraga najduže 30 dana. Možete ih obrisati u pretrazi.") + " " + translateText("Uz dozvolu pamtimo temu, predloge gravure i prikaz ponude do 180 dana, poslednji način prijave do 30 dana i poziciju kataloga tokom kartice. Keš proizvoda važi najviše 5 minuta. Kupovina radi i bez ovog pamćenja.")}
               expanded={expandedCategories.functional}
               onToggle={() => toggleCategory('functional')}
               control={<ConsentSwitch checked={preferences} onChange={() => setPreferences(!preferences)} disabled={saving} label={translateText("Lokalno pamćenje")} />}
