@@ -474,8 +474,8 @@ export const catalogApi = {
     });
     return { ...data, items: data.items.map(normalizeSearchProduct), recommendations: (data.recommendations || []).map(normalizeSearchProduct), similar: (data.similar || []).map(item => ({ ...item, product: normalizeSearchProduct(item.product) })) };
   },
-  async staffWatchBySlug(slug, signal, variant) {
-    const product = await apiRequest(`/staff/catalog/products/${encodeURIComponent(slug)}`, { staff: true, signal, query: { variant } });
+  async staffWatchBySlug(slug, signal) {
+    const product = await apiRequest(`/staff/catalog/products/${encodeURIComponent(slug)}`, { staff: true, signal });
     return normalizeProduct({ ...product, isVisible: product.published !== false && product.active !== false });
   },
   async listing(route, signal, refresh = false) {
@@ -582,12 +582,12 @@ export const catalogApi = {
 
     return fetchAll ? products : products.slice(0, requestedLimit);
   },
-  async getProductBySlug(slug, { realtime = false, signal, refresh = false, variant } = {}) {
+  async getProductBySlug(slug, { realtime = false, signal, refresh = false } = {}) {
     const data = await apiRequest(
       `/public/catalog/products/${encodeURIComponent(slug)}`,
       {
         auth: false,
-        query: { realtime: realtime ? '1' : undefined, variant },
+        ...(realtime ? { query: { realtime: '1' } } : {}),
         ...(refresh ? { headers: { 'X-Daja-Catalog-Refresh': '1' } } : {}),
         signal,
       },

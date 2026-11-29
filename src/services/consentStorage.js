@@ -3,7 +3,6 @@ import { LEGAL_POLICY_VERSION } from '../data/legalDocuments.js';
 const OPTIONAL_STORAGE_KEYS = [
   'theme',
   'dajashop_search_history',
-  'dajashop_recent_searches_v1',
   'daja_last_login',
   'dajashop_newsletter_seen',
   'dajashop_product_alert_subscriptions',
@@ -54,9 +53,7 @@ export function isNecessaryStorageAllowed() {
 }
 
 export function isPreferenceStorageAllowed() {
-  if (!state.ready || !state.preferences) return false;
-  const record = readConsentRecord();
-  return record?.categories?.preferences === true && validConsentRecord(record);
+  return state.ready && state.preferences && validConsentRecord(readConsentRecord());
 }
 
 export function isGoogleAllowed() {
@@ -90,7 +87,7 @@ export function writeStoredValue(key, value, category = 'necessary') {
     } else {
       window.localStorage.setItem(key, String(value));
       if (category === 'preferences') window.localStorage.setItem(EXPIRY_PREFIX + key,
-        String(Date.now() + ((key === 'daja_last_login' || key === 'dajashop_recent_searches_v1') ? 30 * 86400_000 : CONSENT_MAX_AGE)));
+        String(Date.now() + (key === 'daja_last_login' ? 30 * 86400_000 : CONSENT_MAX_AGE)));
     }
     return true;
   } catch {

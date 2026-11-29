@@ -116,7 +116,7 @@ export default function CookieConsentModal({
               id="functional"
               title={translateText("Lokalno pamćenje")}
               count=""
-              description={translateText("Ako dozvolite lokalno pamćenje, na ovom uređaju čuvamo do pet nedavnih pretraga najduže 30 dana. Možete ih obrisati u pretrazi.") + " " + translateText("Uz dozvolu pamtimo temu, predloge gravure i prikaz ponude do 180 dana, poslednji način prijave do 30 dana i poziciju kataloga tokom kartice. Keš proizvoda važi najviše 5 minuta. Kupovina radi i bez ovog pamćenja.")}
+              description={translateText("Uz dozvolu pamtimo temu, predloge gravure i prikaz ponude do 180 dana, poslednji način prijave do 30 dana i poziciju kataloga tokom kartice. Keš proizvoda važi najviše 5 minuta. Kupovina radi i bez ovog pamćenja.")}
               expanded={expandedCategories.functional}
               onToggle={() => toggleCategory('functional')}
               control={<ConsentSwitch checked={preferences} onChange={() => setPreferences(!preferences)} disabled={saving} label={translateText("Lokalno pamćenje")} />}
@@ -187,7 +187,7 @@ export default function CookieConsentModal({
       <div className="cookie-consent__panel" id="cookie-consent-panel" role="tabpanel" aria-labelledby="cookie-consent-tab">
         <div className="cookie-consent__panel-heading">
           <h2 id="cookie-consent-title">{translateText("Vaša privatnost")}</h2>
-          <p>{translateText("Neophodni kolačići omogućavaju prijavu, korpu i bezbedan rad sajta. Vi birate dodatno lokalno pamćenje, Google usluge i analitiku. Sve opcione svrhe su isključene dok ih ne dozvolite. Izbor možete kasnije promeniti u podnožju sajta.")} {translateText("Ako dozvolite lokalno pamćenje, na ovom uređaju čuvamo do pet nedavnih pretraga najduže 30 dana. Možete ih obrisati u pretrazi.")}</p>
+          <p>{translateText("Neophodni kolačići omogućavaju prijavu, korpu i bezbedan rad sajta. Vi birate dodatno lokalno pamćenje, Google usluge i analitiku. Sve opcione svrhe su isključene dok ih ne dozvolite. Izbor možete kasnije promeniti u podnožju sajta.")}</p>
         </div>
         <p className="cookie-consent__subcopy">{translateText("Sve opcione kategorije možete uključiti, isključiti ili pregledati u Podešavanjima.")}</p>
       </div>

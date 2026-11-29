@@ -2,7 +2,7 @@ import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { productSeoDescription } from '../utils/productSeoDescription.js';
 import React, { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import './Product.css';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useCart } from '../hooks/useCart.js';
 import { useFlash } from '../hooks/useFlash.js';
 import { useWishlist } from '../context/WishlistProvider.jsx';
@@ -56,9 +56,7 @@ export default function Product() {
 
   const { slug } = useParams();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const variant = searchParams.get('variant') || undefined;
-  const { product: p, loading, error, updateProduct } = useProduct(slug, variant);
+  const { product: p, loading, error, updateProduct } = useProduct(slug);
   const { staffReady } = useAuth();
   const relatedAnchor = useRef(null);
   const [relatedSlug, setRelatedSlug] = useState(null);
