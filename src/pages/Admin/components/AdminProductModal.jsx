@@ -194,7 +194,10 @@ function SupplierStockPreview({ result, showPrice = false }) {
 
   return (
     <span className={`mt-1 block text-xs font-semibold ${color}`}>
+      {result.productName && <span>{result.productName} · </span>}
+      {result.productReference && <span>Ref. {result.productReference} · </span>}
       {label}{showPrice && result.priceAmount != null ? ` · ${result.priceAmount} ${result.priceCurrency || ''}` : ''}
+      {showPrice && result.priceRequiresLogin && ' · Za cenu je potrebna prijava na EKKA poslovni nalog.'}
     </span>
   );
 }
@@ -2229,9 +2232,9 @@ export default function AdminProductModal({
                       onChange={(event) => handleChange('supplierUrl', event.target.value)}
                       onBlur={(event) => previewSupplier('ekka', event.target.value)}
                       className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 text-neutral-900 outline-none focus:ring-2 focus:ring-neutral-200"
-                      placeholder="https://ekka.rs/32985-casio-ltpb-165gl-2b.html"
+                      placeholder="https://ekka.rs/11711-casio-a700wg-9a.html"
                     />
-                    <SupplierStockPreview result={supplierPreviews.ekka} />
+                    <SupplierStockPreview result={supplierPreviews.ekka} showPrice />
                   </label>
                 </div>}
                 {isLinkelDepartment && <div className="order-8 md:col-span-2">
