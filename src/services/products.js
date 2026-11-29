@@ -95,26 +95,27 @@ export async function removeImagesByPaths() {
   return undefined;
 }
 
-export const productResourceKey = (slug, staffScope) => `product:${staffScope ? `staff:${staffScope}` : 'public'}:${slug}`;
-export const cachedProductBySlug = (slug, staffScope) => cachedResource(productResourceKey(slug, staffScope), true);
-export function fetchProductBySlug(slug, { staffScope, includeHiddenForAdmin = false, signal, force = false } = {}) {
-  return requestResource(productResourceKey(slug, staffScope),
-    requestSignal => loadProductBySlug(slug, staffScope, includeHiddenForAdmin, requestSignal, force), { signal, force });
+export const productResourceKey = (slug, staffScope, variant) => `product:${staffScope ? `staff:${staffScope}` : 'public'}${variant ? ':' + variant : ''}:${slug}`;
+export const cachedProductBySlug = (slug, staffScope, variant) => cachedResource(productResourceKey(slug, staffScope, variant), true);
+export function fetchProductBySlug(slug, { variant, staffScope, includeHiddenForAdmin = false, signal, force = false } = {}) {
+  return requestResource(productResourceKey(slug, staffScope, variant),
+    requestSignal => loadProductBySlug(slug, staffScope, includeHiddenForAdmin, requestSignal, force, variant), { signal, force });
 }
 const prefetches = new Map();
-export function prefetchProduct(slug, { image = false } = {}) {
-  if (!slug || typeof window === 'undefined' || cachedResource(productResourceKey(slug), true) || prefetches.has(slug) || prefetches.size >= 2) return;
+export function prefetchProduct(slug, { image = false, variant } = {}) {
+  const key = productResourceKey(slug, undefined, variant);
+  if (!slug || typeof window === 'undefined' || cachedResource(key, true) || prefetches.has(key) || prefetches.size >= 2) return;
   const connection = navigator.connection;
   if (connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType)) return;
   const controller = new AbortController();
-  prefetches.set(slug, controller);
+  prefetches.set(key, controller);
   const timeout = window.setTimeout(() => controller.abort(), 10_000);
   const load = async () => {
-    const product = await prepareProductVariant(slug, { signal: controller.signal });
+    const product = await prepareProductVariant(slug, { variant, signal: controller.signal });
     if (image) await warmProductImage(product, controller.signal);
   };
   void load().catch(() => {}).finally(() => {
-    window.clearTimeout(timeout); prefetches.delete(slug);
+    window.clearTimeout(timeout); prefetches.delete(key);
   });
 }
 
@@ -144,22 +145,22 @@ function warmProductImage(product, signal) {
   });
 }
 
-export async function prepareProductVariant(slug, { signal } = {}) {
-  const product = await fetchProductBySlug(slug, { signal });
+export async function prepareProductVariant(slug, { variant, signal } = {}) {
+  const product = await fetchProductBySlug(slug, { variant, signal });
   signal?.throwIfAborted();
   if (staleCatalog(product)) throw new Error('Provera cene i dostupnosti');
   if (product?.salePrice && product.saleValidUntil && Date.parse(product.saleValidUntil) <= Date.now()) {
-    return fetchProductBySlug(slug, { signal, force: true });
+    return fetchProductBySlug(slug, { variant, signal, force: true });
   }
   return product;
 }
-async function loadProductBySlug(slug, staffScope, includeHiddenForAdmin, signal, refresh) {
+async function loadProductBySlug(slug, staffScope, includeHiddenForAdmin, signal, refresh, variant) {
   let publicProduct = null;
   try {
-    publicProduct = await catalogApi.getProductBySlug(slug, { signal, refresh });
+    publicProduct = await catalogApi.getProductBySlug(slug, { signal, refresh, variant });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    if (error.status !== 404 && !allowMockFallback) {
+    if (error.status !== 404 && (variant || !allowMockFallback)) {
       console.error('Error fetching product:', error);
       throw error;
     }
@@ -167,9 +168,9 @@ async function loadProductBySlug(slug, staffScope, includeHiddenForAdmin, signal
       return mockProducts.find((product) => product.slug === slug) || null;
   }
   if (publicProduct?.id || publicProduct?.redirectTo) return publicProduct;
-  if (includeHiddenForAdmin) return adminCatalogApi.getProductBySlug(slug, signal);
+  if (includeHiddenForAdmin && !variant) return adminCatalogApi.getProductBySlug(slug, signal);
   if (staffScope) {
-    try { return await catalogApi.staffWatchBySlug(slug, signal); }
+    try { return await catalogApi.staffWatchBySlug(slug, signal, variant); }
     catch (error) { if (error.status !== 401 && error.status !== 403) throw error; }
   }
   return publicProduct;

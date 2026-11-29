@@ -6,19 +6,19 @@ import { usePageData } from '../ssr/PageData.jsx';
 import { useAuth, useStaffCatalogScope } from './useAuth.js';
 import { isAdminEmail } from '../services/dajaPlatform.js';
 
-export default function useProduct(slug) {
+export default function useProduct(slug, variant) {
   const { user } = useAuth();
   const staffScope = useStaffCatalogScope();
   const includeHiddenForAdmin = Boolean(staffScope && isAdminEmail(user?.email));
   const page = usePageData();
-  const resourceKey = productResourceKey(slug, staffScope);
-  const initialProduct = page?.hydrating && page?.data?.product?.slug === slug ? page.data.product
-    : cachedProductBySlug(slug, staffScope) || (staffScope ? cachedProductBySlug(slug) : null);
+  const resourceKey = productResourceKey(slug, staffScope, variant);
+  const initialProduct = page?.hydrating && page?.data?.product?.slug === slug && (!variant || page.data.product.variantId === variant) ? page.data.product
+    : cachedProductBySlug(slug, staffScope, variant) || (staffScope ? cachedProductBySlug(slug, undefined, variant) : null);
   const [result, setResult] = useState({
     slug, resourceKey, product: initialProduct, loading: Boolean(slug) && !initialProduct, error: null,
   });
   const promotedProduct = staffScope && result.slug === slug
-    && result.resourceKey === productResourceKey(slug) ? result.product : null;
+    && result.resourceKey === productResourceKey(slug, undefined, variant) ? result.product : null;
   // Route changes must hide the previous result in the render itself, before effects run.
   const current = result.slug === slug && result.resourceKey === resourceKey ? result : {
     slug, resourceKey, product: initialProduct || promotedProduct,
@@ -32,7 +32,7 @@ export default function useProduct(slug) {
     let controller;
     let sequence = 0;
     let timer;
-    let known = initialProduct || promotedProduct || cachedProductBySlug(slug, staffScope);
+    let known = initialProduct || promotedProduct || cachedProductBySlug(slug, staffScope, variant);
     if (page?.hydrating && initialProduct && !staffScope) rememberResource(resourceKey, initialProduct);
     setResult({ slug, resourceKey, product: known, loading: !known, error: null });
 
@@ -60,12 +60,12 @@ export default function useProduct(slug) {
       const requestSequence = ++sequence;
       const active = () => mounted && !signal.aborted && requestSequence === sequence;
       try {
-        if (restore && !staffScope && !known) {
+        if (restore && !variant && !staffScope && !known) {
           known = await restoreCatalogResource(resourceKey);
           if (!active()) return;
           if (cachedProductBySlug(slug)) { show(known); return; }
         }
-        const data = await fetchProductBySlug(slug, { staffScope, includeHiddenForAdmin, signal, force });
+        const data = await fetchProductBySlug(slug, { variant, staffScope, includeHiddenForAdmin, signal, force });
         if (!active()) return;
         show(data || null, data ? null : Object.assign(new Error('Proizvod nije pronađen u bazi.'), { status: 404 }));
       } catch (failure) {
@@ -76,7 +76,7 @@ export default function useProduct(slug) {
         else show(null, failure);
       }
     };
-    if (known && !staleCatalog(known) && (cachedProductBySlug(slug, staffScope) || page?.hydrating &&
+    if (known && !staleCatalog(known) && (cachedProductBySlug(slug, staffScope, variant) || page?.hydrating &&
         (!known._catalogCache || known._catalogCache.freshUntil > Date.now()))) show(known);
     else void load(false, true);
 
@@ -92,7 +92,7 @@ export default function useProduct(slug) {
       void load(true);
     };
     const onFocus = () => {
-      if (document.visibilityState === 'visible' && !cachedProductBySlug(slug, staffScope)) void load();
+      if (document.visibilityState === 'visible' && !cachedProductBySlug(slug, staffScope, variant)) void load();
     };
     window.addEventListener(catalogInvalidationEvent, refresh);
     window.addEventListener('focus', onFocus);
@@ -105,9 +105,9 @@ export default function useProduct(slug) {
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onFocus);
     };
-  }, [slug, resourceKey, staffScope, includeHiddenForAdmin]);
+  }, [slug, variant, resourceKey, staffScope, includeHiddenForAdmin]);
 
-  const updateProduct = useCallback((patch) => setResult((current) => current.slug === slug && current.product
-    ? { ...current, product: { ...current.product, ...patch } } : current), [slug]);
+  const updateProduct = useCallback((patch) => setResult((current) => current.resourceKey === resourceKey && current.product
+    ? { ...current, product: { ...current.product, ...patch } } : current), [resourceKey]);
   return { product: page?.hydrating ? product : currentCatalogPrice(product), loading, error, updateProduct };
 }

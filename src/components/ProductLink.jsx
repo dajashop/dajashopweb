@@ -8,7 +8,12 @@ export default function ProductLink({ to, prefetchImage = false, onPointerEnter,
   const schedule = () => {
     cancel();
     if (typeof to === 'string' && to.startsWith('/product/')) {
-      timer.current = window.setTimeout(() => prefetchProduct(to.slice(9), { image: prefetchImage }), 120);
+      timer.current = window.setTimeout(() => {
+        const url = new URL(to, window.location.origin);
+        prefetchProduct(decodeURIComponent(url.pathname.slice(9)), {
+          image: prefetchImage, variant: url.searchParams.get('variant') || undefined,
+        });
+      }, 120);
     }
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);

@@ -43,7 +43,7 @@ async function withinBudget(result, budget) {
 
 export async function loadPage(url, apiBase, readProduct, readCatalog, readPublicApi, requestHeaders = {}, fetchCatalog) {
   const path = stripLanguagePrefix(url.pathname).replace(/\/+$/, '') || '/';
-  const api = async (route, optional = false, budget) => {
+  const api = async (route, optional = false, budget, cacheable = true) => {
     try {
       const loader = async () => {
         const response = fetchCatalog ? await fetchCatalog(route, optional ? 3000 : 8000) : await fetch(`${apiBase}${route}`, { signal: AbortSignal.timeout(optional ? 3000 : 8000), headers: requestHeaders });
@@ -51,7 +51,7 @@ export async function loadPage(url, apiBase, readProduct, readCatalog, readPubli
         const body = await response.json();
         return body?.data ?? body;
       };
-      const result = readPublicApi ? readPublicApi(route, loader) : loader();
+      const result = cacheable && readPublicApi ? readPublicApi(route, loader) : loader();
       return await (budget ? withinBudget(result, budget) : result);
     } catch (error) {
       if (optional) return null;
@@ -76,9 +76,14 @@ export async function loadPage(url, apiBase, readProduct, readCatalog, readPubli
   const engravingRequest = path === '/graviranje' && !url.searchParams.get('slug')
     ? catalogPageRequest('satovi', new URLSearchParams()) : null;
   const department = catalogDepartment(path);
+  const variant = isProductPath(path) ? url.searchParams.get('variant') : null;
   const productLoader = async () => {
+    if (variant && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(variant)) return { missing: true };
     const slug = path.split('/')[2];
-    try { return await api(`/public/catalog/products/${encodeURIComponent(decodeURIComponent(slug))}`); }
+    const route = '/public/catalog/products/' + encodeURIComponent(decodeURIComponent(slug));
+    try {
+      return variant ? await api(route + '?variant=' + encodeURIComponent(variant), false, undefined, false) : await api(route);
+    }
     catch (error) {
       if (error.status === 404) return { missing: true };
       throw error;
@@ -113,7 +118,7 @@ export async function loadPage(url, apiBase, readProduct, readCatalog, readPubli
     ? withinBudget(listingLoader('home').catch(() => null), HOME_DATA_BUDGET)
     : null;
   const [product, listing, variants, collectionPreviews, homeHero] = await Promise.all([
-    isProductPath(path) ? (readProduct ? readProduct(productLoader) : productLoader()) : null,
+    isProductPath(path) ? (readProduct && !variant ? readProduct(productLoader) : productLoader()) : null,
     requestKey ? listingLoader(requestKey) : engravingRequest ? listingLoader(engravingRequest) : homeListing,
     isProductPath(path) ? api(`/public/catalog/products/${encodeURIComponent(decodeURIComponent(path.split('/')[2]))}/variants`, true, 250) : null,
     path === '/kolekcije-satova' || path.startsWith('/magazin/brendovi/') ? api('/public/catalog/collections', true) : null,

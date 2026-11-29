@@ -1,3 +1,4 @@
+import { searchProductHref } from '../../utils/searchProductHref.js';
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
 import { ArrowUpRight, ArrowRight, PackageSearch, RefreshCw, Search, Watch, X } from 'lucide-react';
@@ -7,7 +8,7 @@ export function SearchProductRow({ product, ...props }) {
   const { t: translateText, money, localizePath } = useStorefront();
 
   const price = money(product.salePrice ?? product.price);
-  return <a href={localizePath(`/product/${encodeURIComponent(product.slug)}`)} className="live-search__product" title={translateText(product.inStock ? undefined : 'Nema na stanju')}
+  return <a href={localizePath(searchProductHref(product))} className="live-search__product" title={translateText(product.inStock ? undefined : 'Nema na stanju')}
     aria-label={translateText(`${product.brand || ''} ${product.name}, ${price}${product.inStock ? '' : ', nema na stanju'}`)} {...props}>
     <span className="live-search__thumbnail">{product.thumbnailUrl || product.image
       ? <ProgressiveImage src={product.thumbnailUrl || product.image} alt="" loading="eager" decoding="async" /> : <Watch size={38} aria-hidden="true" />}</span>
@@ -67,9 +68,9 @@ export default function SearchSuggestions({ data, loading, error, retry, query, 
           </div>}
           {(data?.items?.length > 0 || suggestedProducts.length > 0) && <>
             <h3>{translateText(noResults ? 'Možda će vam se svideti' : 'Proizvodi')}</h3>
-            <div className="live-search__product-grid">{(noResults ? suggestedProducts : data.items).map((product) => <SearchProductRow key={product.id} product={product} {...link(`/product/${encodeURIComponent(product.slug)}`)} />)}</div>
+            <div className="live-search__product-grid">{(noResults ? suggestedProducts : data.items).map((product) => <SearchProductRow key={product.id} product={product} {...link(searchProductHref(product))} />)}</div>
           </>}
-          {data?.similar?.length > 0 && <><h3>{translateText("Slični rezultati")}</h3><div className="live-search__product-grid">{data.similar.map(({product,reason})=><div key={product.id}><SearchProductRow product={product} {...link(`/product/${encodeURIComponent(product.slug)}`)}/><small className="live-search__difference">{translateText(reason)}</small></div>)}</div></>}
+          {data?.similar?.length > 0 && <><h3>{translateText("Slični rezultati")}</h3><div className="live-search__product-grid">{data.similar.map(({product,reason})=><div key={product.id}><SearchProductRow product={product} {...link(searchProductHref(product))}/><small className="live-search__difference">{translateText(reason)}</small></div>)}</div></>}
         </>)}
   </section>;
   let left; let right;

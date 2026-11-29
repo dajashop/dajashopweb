@@ -12,6 +12,7 @@ export default function SearchBar() {
   const { t: translateText } = useStorefront();
 
   const [q, setQ] = useState('');
+  const [pasted, setPasted] = useState(false);
   const [literal, setLiteral] = useState(false);
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -20,7 +21,7 @@ export default function SearchBar() {
   const inputRef = useRef(null); const mobileTrigger = useRef(null); const mobileInput = useRef(null); const anchor = useRef(null); const panel = useRef(null);
   const navigate = useNavigate(); const location = useLocation();
   const id = `search-${useId().replace(/:/g, '')}`;
-  const { data, loading, error, retry } = useCatalogSearch({ q, enabled: open, literal });
+  const { data, loading, error, retry } = useCatalogSearch({ q, enabled: open, literal, immediate: pasted });
   const hasValue = q.trim().length > 0;
   const close = useCallback(() => { setOpen(false); setActive(-1); }, []);
 
@@ -39,6 +40,11 @@ export default function SearchBar() {
   }
   function go(href) { close(); inputRef.current?.blur(); mobileInput.current?.blur(); navigate(href); }
   function submit() { if (q.trim().length >= 2) go(`/search?q=${encodeURIComponent(q.trim())}${literal?'&literal=yes':''}`); }
+  function typeQuery(event) {
+    setPasted(event.nativeEvent.inputType === 'insertFromPaste' || event.nativeEvent.inputType === 'insertFromDrop');
+    setLiteral(false);
+    setQ(event.target.value);
+  }
   function clear() { setLiteral(false); setQ(''); setActive(-1); (mobile && open ? mobileInput : inputRef).current?.focus({ preventScroll: true }); }
   function correct(value) { setLiteral(false); setQ(value); setActive(-1); (mobile && open ? mobileInput : inputRef).current?.focus({ preventScroll: true }); }
   function onKeyDown(event) {
@@ -155,7 +161,7 @@ export default function SearchBar() {
   return <>
     <div ref={anchor} className={`searchNeo ${open ? 'is-focused' : ''} ${hasValue ? 'has-value' : ''}`} tabIndex={-1}>
       <Search className="s2__leading" size={18} aria-hidden="true" />
-      <input ref={inputRef} className="s2__input" value={q} maxLength={120} onChange={(event) => { setLiteral(false); setQ(event.target.value); }} onKeyDown={onKeyDown} onFocus={show}
+      <input ref={inputRef} className="s2__input" value={q} maxLength={120} onChange={typeQuery} onKeyDown={onKeyDown} onFocus={show}
         placeholder={translateText("Pretraži modele, brendove…")} inputMode="search" autoComplete="off" {...accessibility} aria-hidden={mobile ? 'true' : undefined} tabIndex={mobile ? -1 : 0} />
       <button type="button" className="s2__clear" onClick={clear} aria-label={translateText("Obriši pretragu")} tabIndex={hasValue ? 0 : -1}><X size={14} /></button>
       <button type="button" className="s2__submit" onClick={submit} disabled={q.trim().length < 2} aria-label={translateText("Prikaži sve rezultate")} tabIndex={hasValue ? 0 : -1}><ArrowRight size={18} /></button>
@@ -178,7 +184,7 @@ export default function SearchBar() {
       <div className="live-search__viewport">
       {mobile && <div className="live-search__mobile-header">
         <button type="button" onClick={dismiss} aria-label={translateText("Zatvori pretragu")}><ArrowLeft size={22} /></button>
-        <div className="live-search__mobile-field"><Search size={19} aria-hidden="true" /><input ref={mobileInput} value={q} maxLength={120} onChange={(event) => { setLiteral(false); setQ(event.target.value); }} placeholder={translateText("Model, brend, kolekcija…")} inputMode="search" enterKeyHint="search" autoComplete="off" {...accessibility} />
+        <div className="live-search__mobile-field"><Search size={19} aria-hidden="true" /><input ref={mobileInput} value={q} maxLength={120} onChange={typeQuery} placeholder={translateText("Model, brend, kolekcija…")} inputMode="search" enterKeyHint="search" autoComplete="off" {...accessibility} />
           {hasValue && <button type="button" onClick={clear} aria-label={translateText("Obriši pretragu")}><X size={18} /></button>}</div>
       </div>}
       <div className="live-search__scroll" data-lenis-prevent id={`${id}-list`} role="listbox" aria-label={translateText("Predlozi pretrage")} aria-busy={loading}>{translateText(content)}</div>

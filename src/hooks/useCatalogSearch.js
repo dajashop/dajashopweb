@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { catalogApi, subscribePublicCatalogRealtime, subscribeStaffCatalogRealtime } from '../services/dajaPlatform.js';
 import { onStaffAccessTokenChange } from '../services/apiClient.js';
 import { useConsent } from '../context/ConsentContext.jsx';
@@ -51,22 +51,19 @@ function acquire(key, params, staff) {
   } };
 }
 
-export default function useCatalogSearch({ q = '', mode = 'suggestions', department, sort = 'relevance', cursor, enabled = true, literal = false }) {
+export default function useCatalogSearch({ q = '', mode = 'suggestions', department, sort = 'relevance', cursor, immediate = false, enabled = true, literal = false }) {
   const { hasDecision } = useConsent();
   const staffScope = useStaffCatalogScope();
   const [state, setState] = useState({ data: null, loading: false, error: null });
   const [attempt, setAttempt] = useState(0);
-  const previousQuery = useRef('');
   const retry = useCallback(invalidate, []);
   const effectiveQuery = q.trim().slice(0, 120);
   const active = enabled && effectiveQuery.length >= 2;
   const context = JSON.stringify([mode, department, sort, cursor, literal, staffScope]);
   const key = JSON.stringify([effectiveQuery.toLowerCase(), context]);
   useEffect(() => {
-    if (!active) { previousQuery.current = ''; setState({ data: null, loading: false, error: null }); return undefined; }
+    if (!active) { setState({ data: null, loading: false, error: null }); return undefined; }
     const stored = cached(key);
-    const previous = previousQuery.current;
-    previousQuery.current = effectiveQuery;
     if (stored) { setState({ key, context, revision: generation, data: stored, loading: false, error: null }); return undefined; }
     const revision = generation;
     // Keep a stable set of cards while the next query is in flight.
@@ -75,9 +72,9 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
       loading: true, error: null }));
     let cancelled = false;
     let request;
-    const delay = mode === 'suggestions' && Math.abs(effectiveQuery.length - previous.length) <= 1 ? 120 : 0;
+    const delay = mode === 'suggestions' && !immediate ? 60 : 0;
     const timer = window.setTimeout(async () => {
-      request = acquire(key, { q: effectiveQuery, mode, department, sort, cursor, literal: literal ? 'yes' : 'no' }, Boolean(staffScope));
+      request = acquire(key, { q: effectiveQuery, mode, compact: mode === 'suggestions' ? 'yes' : undefined, department, sort, cursor, literal: literal ? 'yes' : 'no' }, Boolean(staffScope));
       try {
         const data = await request.promise;
         if (!cancelled && revision === generation) setState({ key, context, revision, data, loading: false, error: null });
@@ -86,7 +83,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
       }
     }, delay);
     return () => { cancelled = true; window.clearTimeout(timer); request?.release(); };
-  }, [active, key, context, effectiveQuery, mode, department, sort, cursor, literal, staffScope, attempt]);
+  }, [active, key, context, effectiveQuery, immediate, mode, department, sort, cursor, literal, staffScope, attempt]);
   useEffect(() => {
     if (!active) return undefined;
     const notify = () => setAttempt(value => value + 1);
