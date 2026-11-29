@@ -1,3 +1,4 @@
+import { searchResultsHref } from '../../utils/searchContext.js';
 import { searchProductHref } from '../../utils/searchProductHref.js';
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
@@ -37,7 +38,7 @@ function SuggestedPhrase({ phrase, query }) {
   return <strong>{phrase}</strong>;
 }
 
-export default function SearchSuggestions({ previewPhrases = [], data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
+export default function SearchSuggestions({ preferDepartment, previewPhrases = [], data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
   const { t: translateText, localizePath } = useStorefront();
 
   const hasQuery = query.trim().length >= 2;
@@ -58,7 +59,7 @@ export default function SearchSuggestions({ previewPhrases = [], data, recent, o
     event.preventDefault(); follow();
   }, disabled);
   const searchLink = (phrase, disabled = loading) => {
-    const href = '/search?q=' + encodeURIComponent(phrase);
+    const href = searchResultsHref(phrase, false, preferDepartment);
     return { href: localizePath(href), ...link(href, () => onSearch(phrase), disabled) };
   };
   const recentLinks = !query.trim() ? recent.map(({ q }) => searchLink(q)) : [];
@@ -122,7 +123,7 @@ export default function SearchSuggestions({ previewPhrases = [], data, recent, o
   let left; let right;
   if (hasQuery && data?.intent === 'products') { right = renderRight(); left = renderLeft(); }
   else { left = renderLeft(); right = renderRight(); }
-  const seeAllHref = `/search?q=${encodeURIComponent(query.trim())}${literal?'&literal=yes':''}`;
+  const seeAllHref = searchResultsHref(query, literal, preferDepartment);
   const allProps = hasQuery && data && !loading && !error ? link(seeAllHref, () => onSearch(query, literal)) : null;
   return <>
     <div className="live-search__body" data-lenis-prevent>

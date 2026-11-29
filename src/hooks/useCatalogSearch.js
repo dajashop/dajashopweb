@@ -53,7 +53,7 @@ function acquire(key, params, staff) {
   } };
 }
 
-function usePhrasePreview(enabled, query, attempt) {
+function usePhrasePreview(enabled, query, attempt, preferred) {
   const [catalog, setCatalog] = useState(null);
   useEffect(() => {
     if (!enabled) return;
@@ -76,21 +76,22 @@ function usePhrasePreview(enabled, query, attempt) {
     .replace(/\bsat(?=\s)/g, 'satovi');
   if (prefix.length < 2) return [];
   const matches = catalog.phrases.filter(({ key }) => key !== prefix && (' ' + key).includes(' ' + prefix));
-  matches.sort((a, b) => Number(b.key.startsWith(prefix)) - Number(a.key.startsWith(prefix)));
+  matches.sort((a, b) => Number(b.department === preferred) - Number(a.department === preferred) ||
+    Number(b.key.startsWith(prefix)) - Number(a.key.startsWith(prefix)));
   return matches.slice(0, 3).map(({ label }) => label);
 }
 
-export default function useCatalogSearch({ q = '', mode = 'suggestions', department, sort = 'relevance', cursor, facets = '', stock = false, min, max, immediate = false, enabled = true, literal = false }) {
+export default function useCatalogSearch({ q = '', mode = 'suggestions', department, preferDepartment, sort = 'relevance', cursor, facets = '', stock = false, min, max, immediate = false, enabled = true, literal = false }) {
   const { hasDecision } = useConsent();
   const staffScope = useStaffCatalogScope();
   const [state, setState] = useState({ data: null, loading: false, error: null });
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(invalidate, []);
   const effectiveQuery = q.trim().slice(0, 120);
-  const previewPhrases = usePhrasePreview(enabled && mode === 'suggestions' && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt);
+  const previewPhrases = usePhrasePreview(enabled && mode === 'suggestions' && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt, preferDepartment || 'satovi');
   const active = enabled && effectiveQuery.length >= 2;
   const watchCatalog = active || (enabled && mode === 'suggestions');
-  const context = JSON.stringify([mode, department, sort, cursor, facets, stock, min, max, literal, staffScope]);
+  const context = JSON.stringify([mode, department, preferDepartment, sort, cursor, facets, stock, min, max, literal, staffScope]);
   const key = JSON.stringify([effectiveQuery.toLowerCase(), context]);
   const assistKey = `${key}:assist`;
   useEffect(() => {
@@ -99,7 +100,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     const stored = cached(assistKey) || cached(key);
     const revision = generation;
     const queryState = { key, context, revision };
-    const params = { q: effectiveQuery, mode, compact: suggestions ? 'yes' : undefined, department, sort, cursor,
+    const params = { q: effectiveQuery, mode, compact: suggestions ? 'yes' : undefined, department, preferDepartment, sort, cursor,
       facets: facets || undefined, stock: stock ? 'yes' : undefined, min, max, literal: literal ? 'yes' : 'no' };
     let cancelled = false;
     let request;
@@ -131,13 +132,11 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
 
     if (stored) publish(stored);
     else {
-      setState(current => ({ ...queryState,
-        data: suggestions && current.context === context && current.revision === revision ? current.data : null,
-        loading: true, error: null }));
+      setState({ ...queryState, data: null, loading: true, error: null });
       timer = window.setTimeout(() => fetchPhase(suggestions ? 'instant' : undefined), suggestions && !immediate ? 60 : 0);
     }
     return () => { cancelled = true; window.clearTimeout(timer); request?.release(); request = undefined; };
-  }, [active, key, assistKey, context, effectiveQuery, immediate, mode, department, sort, cursor, facets, stock, min, max, literal, staffScope, attempt]);
+  }, [active, key, assistKey, context, effectiveQuery, immediate, mode, department, preferDepartment, sort, cursor, facets, stock, min, max, literal, staffScope, attempt]);
   useEffect(() => {
     if (!watchCatalog) return undefined;
     const notify = () => setAttempt(value => value + 1);
@@ -160,7 +159,6 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
   }, [watchCatalog, key, assistKey, hasDecision, staffScope]);
   const current = active && state.key === key && state.revision === generation;
   const stored = active && !(current && state.error) ? cached(assistKey) || cached(key) : null;
-  const retained = active && mode === 'suggestions' && state.context === context && state.revision === generation ? state.data : null;
-  return { previewPhrases, data: stored || (current ? state.data : retained),
+  return { previewPhrases, data: stored || (current ? state.data : null),
     loading: active && !stored && (!current || state.loading), error: current ? state.error : null, retry };
 }
