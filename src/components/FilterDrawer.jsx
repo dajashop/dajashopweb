@@ -93,7 +93,7 @@ export default function FilterDrawer({ className = '', endSlot, endMarker, scrol
   useEffect(() => {
     if (!open) {
       if (openerRef.current) {
-        const opener = openerRef.current.inert ? floatingRef.current : openerRef.current;
+        const opener = openerRef.current.closest('[inert]') ? floatingRef.current : openerRef.current;
         opener?.focus({ preventScroll: true });
         openerRef.current = null;
       }
@@ -143,7 +143,7 @@ export default function FilterDrawer({ className = '', endSlot, endMarker, scrol
 
   return (
     <>
-      {renderTrigger(topRef)}
+      <span className="fd-origin">{renderTrigger(topRef)}</span>
       {endSlot && createPortal(renderTrigger(floatingRef, 'fd-fab'), endSlot)}
       <span ref={fixedAnchorRef} className="fd-floating-anchor" aria-hidden="true" />
 

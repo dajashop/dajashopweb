@@ -15,7 +15,7 @@
 .catalog-mobile-trigger {
   display: none;
 }
-.catalog-mobile-trigger > .fd-trigger,
+.fd-origin > .fd-trigger,
 .catalog-filter-dock > .fd-trigger {
   width: 100%;
 }
@@ -220,9 +220,9 @@
     display: block;
     height: 16px;
   }
+  .fd-origin,
   .catalog-filter-dock {
     display: flex;
-    bottom: var(--fd-bottom);
     z-index: 20;
     height: var(--fd-height);
     border-radius: var(--fd-radius);
@@ -230,9 +230,12 @@
     overflow: clip;
     pointer-events: none;
   }
+  .fd-origin { position: relative; width: 100%; }
+  .fd-origin > button { pointer-events: auto; }
+  .catalog-filter-dock { bottom: var(--fd-bottom); }
   .catalog-filter-dock[data-floating] { position: sticky; }
   /* Complete the trailing edge while the button slides through the rounded clip. */
-  .catalog-filter-dock[data-floating]::after {
+  .fd-origin::after, .catalog-filter-dock[data-floating]::after {
     content: "";
     position: absolute;
     inset: 0 0 0 auto;
@@ -242,7 +245,7 @@
     border-radius: 0 var(--fd-radius) var(--fd-radius) 0;
     pointer-events: none;
   }
-  .catalog-filter-dock[data-floating]:has(> :focus-visible)::after {
+  :is(.fd-origin, .catalog-filter-dock[data-floating]):has(> :focus-visible)::after {
     box-shadow: inset -2px 0 currentColor;
   }
   .catalog-layout {

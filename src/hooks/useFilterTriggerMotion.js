@@ -1,305 +1,238 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-const clamp = value => Math.max(0, Math.min(1, value));
-const SCROLL_SLOP = 5;
-const FOLLOW_SECONDS = 0.024;
+const SLOP = 5;
+const clamp = n => Math.min(1, Math.max(0, n));
+const translate = (x, y = 0) => (x || y) ? `translate3d(${x}px, ${y}px, 0)` : 'none';
 
-// A continuous dead band: slow movement accumulates, but a few pixels either
-// side of a held position do not repeatedly reverse the animation.
-function gestureScroll(raw, previous) {
-  return Math.max(raw - SCROLL_SLOP, Math.min(raw + SCROLL_SLOP, previous));
+// The surface and the label are translated separately so type and corners keep their shape.
+function transforms(offsetY, inset) {
+  return [translate(0, offsetY), translate(inset), translate(-inset / 2)];
 }
 
-function progress() {
-  return { value: 0, goal: 0, velocity: 0, snapped: true, direction: 0, followTime: 0 };
+function surface(button) {
+  return { clip: button.parentElement, button, layers: [button.parentElement, button, button.firstElementChild] };
 }
 
-function snap(track, goal) {
-  track.goal = goal;
-  track.snapped = true;
-  track.direction = 0;
-}
-
-// Inputs are the two scroll positions projected onto the same measured range.
-// A Safari toolbar resize alone therefore never counts as a swipe.
-function follow(track, y, previousY, start, distance, restore, anchorMoved) {
-  const sample = clamp((y - start) / distance);
-  const delta = sample - clamp((previousY - start) / distance);
-  if (restore) {
-    snap(track, Number(sample >= 0.5));
-    track.value = track.goal;
-    track.velocity = 0;
-    return;
-  }
-  if ((y !== previousY || anchorMoved) && (sample === 0 || sample === 1)) {
-    snap(track, sample);
-    return;
-  }
-  if (!delta) return;
-
-  const direction = Math.sign(delta);
-  if (track.snapped && direction === (track.goal === 1 ? 1 : -1)) return;
-  if (track.snapped || direction !== track.direction) {
-    track.snapped = false;
-    track.goal = track.value;
-    track.velocity = 0;
-  }
-  track.direction = direction;
-  track.followTime = FOLLOW_SECONDS;
-  const previous = track.goal;
-  track.goal = clamp(previous + delta);
-  if (previous < 0.5 && track.goal >= 0.5) snap(track, 1);
-  else if (previous > 0.5 && track.goal <= 0.5) snap(track, 0);
-}
-
-function advance(track, seconds, settleRate) {
-  if (track.value === track.goal && track.velocity === 0) return false;
-  if (!seconds) return true;
-  if (!track.snapped) {
-    // Interpolate between display frames, then stop exactly at the last accepted sample.
-    const before = track.value;
-    track.value = seconds >= track.followTime ? track.goal
-      : before + (track.goal - before) * seconds / track.followTime;
-    track.followTime = Math.max(0, track.followTime - seconds);
-    track.velocity = (track.value - before) / seconds;
-    if (track.value !== track.goal) return true;
-    track.velocity = 0;
-    return false;
-  }
-  const rate = settleRate;
-  const offset = track.value - track.goal;
-  // Only carry velocity that can reach the destination without crossing it.
-  const direction = Math.sign(-offset);
-  track.velocity = direction * Math.max(0, Math.min(
-    direction * track.velocity, rate * Math.abs(offset),
-  ));
-  const spring = track.velocity + rate * offset;
-  const decay = Math.exp(-rate * seconds);
-  track.value = clamp(track.goal + (offset + spring * seconds) * decay);
-  track.velocity = (track.velocity - rate * spring * seconds) * decay;
-  if (Math.abs(track.value - track.goal) < 0.0004 && Math.abs(track.velocity) < 0.008) {
-    track.value = track.goal;
-    track.velocity = 0;
-    return false;
-  }
-  return true;
+function bounds({ clip, button }) {
+  const outer = clip.getBoundingClientRect();
+  const inner = button.getBoundingClientRect();
+  return { top: outer.top, width: Math.max(0, outer.right - Math.max(outer.left, inner.left)) };
 }
 
 export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, floatingRef, fixedAnchorRef, scrollKey }) {
   const restoreEntry = useRef(null);
   useBrowserLayoutEffect(() => {
     if (!endSlot) return;
-    const top = topRef.current;
-    const button = floatingRef.current;
-    const content = button.firstElementChild;
+    const home = surface(topRef.current);
+    const end = surface(floatingRef.current);
+    const row = home.clip.parentElement;
     const marker = endMarker.current;
-    const main = endSlot.parentElement;
-    const pin = fixedAnchorRef.current;
     const header = document.querySelector('[data-site-header]');
     const mobile = window.matchMedia('(max-width: 1023px)');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const viewport = window.visualViewport;
-    const departure = progress();
-    const landing = progress();
-    let layout, previousY, acceptedY, lastFrame, paintedX, paintedY, paintedInset;
-    let screenY;
-    let joinedTop = false;
-    let frame = null;
-    let pinY = 0;
-    let width = window.innerWidth;
+    let owner = home;
+    let animations = [];
+    let applied = [];
+    let layout, acceptedY, frame, pinY, launch;
+    let departure = 0;
+    let landing = 0;
     let dirty = true;
     let pinDirty = true;
-    let restoring = true;
-    let floating = false;
+    let reset = true;
     let locked = document.body.style.position === 'fixed';
-    let nativeFrom = 0;
-    let nativeTo = 0;
+    let idleFrom = 0, idleTo = 0;
+
+    function cancel() {
+      for (const animation of animations) animation.cancel();
+      animations = [];
+    }
+
+    function paint(next, offset, inset, duration, instant) {
+      const changed = next !== owner;
+      const target = transforms(offset, inset);
+      if (!changed && !instant && target.every((value, i) => value === applied[i])) return;
+      const following = !changed && !instant && !duration && !animations.length &&
+        (departure > 0 && departure < 1 || landing > 0 && landing < 1);
+      let from;
+      if (changed) {
+        const old = !instant && bounds(owner);
+        const focused = document.activeElement === owner.button;
+        cancel();
+        owner.clip.removeAttribute('data-moving');
+        owner.clip.removeAttribute('data-following');
+        for (const layer of owner.layers) layer.style.removeProperty('transform');
+        owner = next;
+        endSlot.toggleAttribute('data-floating', next === end);
+        home.clip.toggleAttribute('inert', next === end);
+        if (old) {
+          const base = next.clip.getBoundingClientRect();
+          const delta = old.top - base.top;
+          // The returning control is a child of its actual row. Both ends of its
+          // transform are at or below that row, even during asynchronous Safari scrolling.
+          from = transforms(next === home ? Math.max(0, delta) : delta, Math.max(0, base.width - old.width));
+        }
+        if (focused) next.button.focus({ preventScroll: true });
+      } else if (duration && !instant) {
+        from = animations.length || next.clip.hasAttribute('data-following')
+          ? next.layers.map(layer => getComputedStyle(layer).transform)
+          : applied;
+      }
+      if (!changed) cancel();
+      next.clip.toggleAttribute('data-following', following);
+      next.clip.toggleAttribute('data-moving', offset !== 0 || inset !== 0 || Boolean(duration));
+      next.layers.forEach((layer, i) => {
+        layer.style.transform = target[i] === 'none' ? '' : target[i];
+        if (!instant && duration && from?.[i] && from[i] !== target[i] && layer.animate) {
+          animations.push(layer.animate([{ transform: from[i] }, { transform: target[i] }], {
+            duration, easing: 'cubic-bezier(.22,.65,.32,1)',
+          }));
+        }
+      });
+      applied = target;
+      const last = animations[animations.length - 1];
+      if (last) last.onfinish = () => {
+        if (!animations.includes(last)) return;
+        animations = [];
+        next.clip.removeAttribute('data-moving');
+      };
+      else if (!offset && !inset) next.clip.removeAttribute('data-moving');
+    }
 
     function measure() {
-      const start = top.getBoundingClientRect();
-      const end = marker.getBoundingClientRect();
-      if (!start.width || !end.width) return null;
-      const y = window.scrollY;
-      const style = window.getComputedStyle(button);
+      const rect = row.getBoundingClientRect();
+      if (!rect.width) return null;
+      const style = getComputedStyle(home.button);
       const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
       return {
-        top: start.top + y, startRight: start.right, startWidth: start.width,
-        end: end.bottom + y, right: end.right, width: end.width,
-        main: main.getBoundingClientRect().top + y, header: (header?.offsetHeight ?? 0) + 8,
-        compact: Math.min(end.width, content.offsetWidth + padding + button.offsetWidth - button.clientWidth),
+        top: rect.top + window.scrollY, end: marker.getBoundingClientRect().bottom + window.scrollY,
+        width: rect.width, header: (header?.offsetHeight ?? 0) + 8,
+        compact: Math.min(rect.width, home.button.firstElementChild.offsetWidth + padding
+          + home.button.offsetWidth - home.button.clientWidth),
       };
     }
 
-    function setFloating(active) {
-      if (active === floating) return;
-      const transferFocus = document.activeElement === (active ? top : button);
-      endSlot.toggleAttribute('data-floating', active);
-      top.toggleAttribute('inert', active);
-      floating = active;
-      if (!active) {
-        screenY = undefined;
-        joinedTop = false;
-        endSlot.style.removeProperty('transform');
-        button.style.removeProperty('transform');
-        content.style.removeProperty('transform');
-        paintedX = paintedY = paintedInset = undefined;
-      }
-      if (transferFocus) (active ? button : top).focus({ preventScroll: true });
-    }
-
     function queue() {
-      if (frame === null && mobile.matches && !locked) frame = window.requestAnimationFrame(update);
+      if (frame == null && mobile.matches && !locked) frame = window.requestAnimationFrame(update);
     }
-    function onScroll() {
+    function scroll() {
       if (!mobile.matches || locked) return;
       const y = window.scrollY;
-      if (!dirty && !pinDirty && !restoring && frame === null && y > nativeFrom && y < nativeTo) {
-        previousY = y;
-        acceptedY = gestureScroll(y, acceptedY ?? y);
+      if (!dirty && !pinDirty && !reset && y > idleFrom && y < idleTo) {
+        acceptedY = y;
         return;
       }
       queue();
     }
-    function update(now) {
+
+    function update() {
       frame = null;
-      if (!mobile.matches || locked || button.getAttribute('aria-expanded') === 'true') return;
-      const measured = dirty;
-      const previousLayout = layout;
-      if (dirty) {
-        layout = measure();
-        dirty = false;
-      }
+      if (!mobile.matches || locked || home.button.getAttribute('aria-expanded') === 'true') return;
+      const resized = dirty;
+      if (dirty) { layout = measure(); dirty = false; }
       if (!layout) return;
-      if (pinDirty) {
-        pinY = pin.getBoundingClientRect().top;
-        pinDirty = false;
-      }
-      const y = Math.max(0, window.scrollY);
-      const from = previousY ?? y;
-      previousY = y;
-      const available = Math.max(1, pinY - layout.header);
+      if (pinDirty) { pinY = fixedAnchorRef.current.getBoundingClientRect().top; pinDirty = false; }
+      const raw = Math.max(0, window.scrollY);
+      const previous = acceptedY ?? raw;
+      const y = reset || raw === 0 ? raw : Math.max(raw - SLOP, Math.min(raw + SLOP, previous));
+      acceptedY = y;
+      const room = Math.max(1, pinY - layout.header);
       const topEnd = Math.max(1, layout.top - layout.header);
-      const topSpan = Math.max(1, Math.min(280, available * 0.40, topEnd));
-      const bottomStart = layout.end - pinY;
-      const bottomSpan = Math.max(1, Math.min(260, available * 0.40));
-      const shortList = bottomStart <= topEnd;
-      const skippedListing = (from < topEnd && y >= bottomStart) || (from >= bottomStart && y < topEnd);
-      const instant = restoring || reduced.matches || shortList
-        || ((measured || skippedListing) && Math.abs(y - from) > window.innerHeight);
-      restoring = false;
-
-      const previousInput = acceptedY ?? y;
-      acceptedY = instant || y === 0 ? y : gestureScroll(y, previousInput);
+      const topSpan = Math.max(1, Math.min(topEnd, 280, room * 0.4));
       const topStart = topEnd - topSpan;
-      const topMoved = measured && previousLayout && Math.abs(layout.top - previousLayout.top) > SCROLL_SLOP;
-      const endMoved = measured && previousLayout && Math.abs(layout.end - previousLayout.end) > SCROLL_SLOP;
-      follow(departure, acceptedY, previousInput, topStart, topSpan, instant, topMoved);
-      follow(landing, acceptedY, previousInput, bottomStart, bottomSpan, instant, endMoved);
-      const seconds = Math.max(0, Math.min(0.034, (now - (lastFrame ?? now - 1000 / 120)) / 1000));
-      const previousDeparture = departure.value;
-      const leaving = advance(departure, seconds, 19);
-      const docking = advance(landing, seconds, 16);
-      lastFrame = leaving || docking ? now : undefined;
-      if (leaving || docking) queue();
-      // Let the browser scroll the settled inline or sticky control without a JS frame.
-      nativeFrom = nativeTo = y;
-      if (!leaving && !docking) {
-        if (shortList || (y <= topStart && departure.value === 0)) {
-          nativeFrom = -Infinity;
-          nativeTo = shortList ? Infinity : topStart - SCROLL_SLOP;
-        } else if (y >= bottomStart + bottomSpan && landing.value === 1) {
-          nativeFrom = bottomStart + bottomSpan + SCROLL_SLOP;
-          nativeTo = Infinity;
-        } else if (departure.value === 1 && landing.value === 0) {
-          nativeFrom = topEnd + SCROLL_SLOP;
-          nativeTo = bottomStart - SCROLL_SLOP;
-        }
-      }
+      const endStart = layout.end - pinY;
+      const endSpan = Math.max(1, Math.min(260, room * 0.4));
+      const short = endStart <= topEnd;
+      const instant = reset || raw === 0 || reduced.matches || short ||
+        (resized && Math.abs(raw - previous) > window.innerHeight);
+      reset = false;
+      const upper = clamp((y - topStart) / topSpan);
+      const lower = clamp((y - endStart) / endSpan);
+      const upperDelta = upper - clamp((previous - topStart) / topSpan);
+      const lowerDelta = lower - clamp((previous - endStart) / endSpan);
+      const loss = layout.width - layout.compact;
+      const oldDeparture = departure;
+      const oldLanding = landing;
+      let duration = 0;
 
-      // A short page can show both ordinary buttons. On a long page, the bottom
-      // button doubles as the sticky trigger and keeps its real place after pagination.
-      setFloating(!shortList && departure.value > 0);
-      if (!floating) return;
-      const stickyY = Math.max(layout.main - y, Math.min(pinY, layout.end - y));
-      const inlineY = Math.min(stickyY, layout.top - y);
-      const step = departure.value - previousDeparture;
-      if (departure.value === 1) {
-        screenY = stickyY;
-        if (landing.value > 0 && landing.value < 1) {
-          const steadyY = Math.max(layout.main - acceptedY, Math.min(pinY, layout.end - acceptedY));
-          // Use the filtered position through the gesture, meeting native sticky
-          // positioning exactly at each end of the handoff.
-          const weight = Math.min(1, 12 * Math.min(landing.value, 1 - landing.value));
-          screenY += (steadyY - stickyY) * weight;
-        }
-        joinedTop = false;
+      if (instant) {
+        departure = Number(!short && upper >= 0.5);
+        landing = Number(lower >= 0.5);
+        launch = undefined;
       } else {
-        // Advance from the last painted point. Recomputing the entire path from
-        // the scrolling row every frame previously pulled the button backwards.
-        screenY ??= Math.min(stickyY, layout.top - from);
-        if (step > 0) {
-          joinedTop = false;
-          screenY += (stickyY - screenY) * step / (1 - previousDeparture);
-        } else if (step < 0 && !joinedTop) {
-          // Aim ahead of the returning row, converging on its actual position.
-          // When the row meets the button it carries the remaining width change.
-          const lead = Math.min(topSpan * departure.value, Math.max(0, y - topStart));
-          const destination = Math.min(stickyY, inlineY + lead);
-          const fraction = -step / previousDeparture;
-          screenY -= Math.max(0, screenY - destination) * fraction;
-          joinedTop = inlineY >= screenY;
+        if (upper === 0 || upperDelta < 0) {
+          // One direct return to the inline control as soon as upward intent is clear.
+          departure = 0;
+          launch = undefined;
+        } else if (upper === 1) {
+          departure = 1;
+        } else if (upperDelta > 0 && departure < 1) {
+          if (!launch) {
+            const visible = bounds(owner);
+            departure = loss ? clamp((layout.width - visible.width) / loss) : 0;
+            launch = { top: visible.top, progress: departure };
+          }
+          departure = clamp(departure + upperDelta);
+          if (departure >= 0.5) departure = 1;
         }
-        screenY = joinedTop ? inlineY : Math.min(stickyY, screenY);
+        if (oldDeparture !== departure && (departure === 0 || departure === 1)) {
+          duration = departure === 0 ? 165 : 215;
+          launch = undefined;
+        }
+
+        if (lower === 0 || lower === 1) landing = lower;
+        else if (lowerDelta) {
+          // Sample an interrupted native tween only when input reverses it.
+          if (owner === end && animations.length && loss &&
+              ((landing === 1 && lowerDelta < 0) || (landing === 0 && lowerDelta > 0))) {
+            landing = clamp((bounds(end).width - layout.compact) / loss);
+          }
+          const before = landing;
+          landing = clamp(landing + lowerDelta);
+          if (before < 0.5 && landing >= 0.5) landing = 1;
+          if (before > 0.5 && landing <= 0.5) landing = 0;
+        }
+        if (owner === end && landing !== oldLanding && (landing === 0 || landing === 1)) duration = 245;
       }
-      const topWeight = 1 - departure.value;
-      const compactWidth = layout.compact + (layout.width - layout.compact) * landing.value;
-      const visibleWidth = compactWidth + (layout.startWidth - compactWidth) * topWeight;
-      const inset = Math.max(0, layout.width - visibleWidth);
-      const x = (layout.startRight - layout.right) * topWeight;
-      const dy = screenY - stickyY;
-      if (x !== paintedX || dy !== paintedY) {
-        endSlot.style.transform = x || dy ? `translate3d(${x}px, ${dy}px, 0)` : '';
-        paintedX = x;
-        paintedY = dy;
+
+      if (departure === 1) {
+        paint(end, 0, loss * (1 - landing), duration, instant);
+      } else {
+        let offset = 0;
+        if (departure > 0 && launch) {
+          const fraction = clamp((departure - launch.progress) / Math.max(0.001, 1 - launch.progress));
+          const screen = launch.top + (pinY - launch.top) * fraction;
+          offset = Math.max(0, screen - (layout.top - raw));
+        }
+        paint(home, offset, loss * departure, duration, instant);
       }
-      if (inset !== paintedInset) {
-        // Slide the full-size surface in its clip and keep its contents centered
-        // within the visible hit area. Corners, type and icon never change scale.
-        button.style.transform = inset ? `translate3d(${inset}px, 0, 0)` : '';
-        content.style.transform = inset ? `translate3d(${-inset / 2}px, 0, 0)` : '';
-        paintedInset = inset;
+
+      // Outside the two gesture ranges, scrolling and settling need no JS frames.
+      idleFrom = idleTo = raw;
+      if (short || (departure === 0 && y <= topStart)) {
+        idleFrom = -Infinity; idleTo = short ? Infinity : topStart - SLOP;
+      } else if (departure === 1 && y >= topEnd && y <= endStart && !landing) {
+        idleFrom = topEnd + SLOP; idleTo = endStart - SLOP;
+      } else if (landing === 1 && y >= endStart + endSpan) {
+        idleFrom = endStart + endSpan + SLOP; idleTo = Infinity;
       }
     }
 
-    function invalidate() {
-      dirty = pinDirty = true;
-      queue();
-    }
-    function moveViewport() {
-      pinDirty = true;
-      queue();
-    }
-    function resize() {
-      if (window.innerWidth === width) return moveViewport();
-      width = window.innerWidth;
-      invalidate();
-    }
+    function invalidate() { dirty = pinDirty = true; queue(); }
+    function viewportMoved() { pinDirty = true; queue(); }
     function restore() {
-      restoring = true;
-      lastFrame = undefined;
-      if (!mobile.matches) setFloating(false);
+      reset = true;
+      if (!mobile.matches) paint(home, 0, 0, 0, true);
       invalidate();
     }
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(invalidate) : null;
-    for (const node of [top.parentElement.parentElement, content, endSlot, main, header, document.body]) {
+    for (const node of [row.parentElement, home.button.firstElementChild, endSlot.parentElement, header, document.body]) {
       if (node) sizes?.observe(node);
     }
-    const listChanges = sizes ? null : new MutationObserver(invalidate);
-    if (listChanges) {
-      listChanges.observe(main, { childList: true, subtree: true, characterData: true });
-      main.addEventListener('load', invalidate, true);
-    }
+    const changes = sizes ? null : new MutationObserver(invalidate);
+    changes?.observe(endSlot.parentElement, { childList: true, subtree: true, characterData: true });
+    if (changes) endSlot.parentElement.addEventListener('load', invalidate, true);
     const lock = new MutationObserver(() => {
       const next = document.body.style.position === 'fixed';
       if (next === locked) return;
@@ -307,39 +240,40 @@ export default function useFilterTriggerMotion({ endSlot, endMarker, topRef, flo
       restore();
     });
     lock.observe(document.body, { attributes: true, attributeFilter: ['style'] });
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', resize);
-    window.addEventListener('pageshow', restore);
-    viewport?.addEventListener('resize', moveViewport);
-    viewport?.addEventListener('scroll', moveViewport);
     for (const media of [mobile, reduced]) {
       if (media.addEventListener) media.addEventListener('change', restore);
       else media.addListener(restore);
     }
+    window.addEventListener('scroll', scroll, { passive: true });
+    window.addEventListener('resize', sizes ? viewportMoved : invalidate);
+    window.addEventListener('pageshow', restore);
+    viewport?.addEventListener('resize', viewportMoved);
+    viewport?.addEventListener('scroll', viewportMoved);
     restoreEntry.current = restore;
-    update(performance.now());
-    restore(); // The parent restores catalog history in its layout effect.
+    update();
+    restore();
     return () => {
       restoreEntry.current = null;
-      if (frame !== null) window.cancelAnimationFrame(frame);
+      if (frame != null) window.cancelAnimationFrame(frame);
+      cancel();
       sizes?.disconnect();
-      listChanges?.disconnect();
-      if (listChanges) main.removeEventListener('load', invalidate, true);
+      changes?.disconnect();
+      if (changes) endSlot.parentElement?.removeEventListener('load', invalidate, true);
       lock.disconnect();
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('pageshow', restore);
-      viewport?.removeEventListener('resize', moveViewport);
-      viewport?.removeEventListener('scroll', moveViewport);
       for (const media of [mobile, reduced]) {
         if (media.removeEventListener) media.removeEventListener('change', restore);
         else media.removeListener(restore);
       }
+      window.removeEventListener('scroll', scroll);
+      window.removeEventListener('resize', sizes ? viewportMoved : invalidate);
+      window.removeEventListener('pageshow', restore);
+      viewport?.removeEventListener('resize', viewportMoved);
+      viewport?.removeEventListener('scroll', viewportMoved);
+      home.clip.removeAttribute('inert');
       endSlot.removeAttribute('data-floating');
-      endSlot.style.removeProperty('transform');
-      top.removeAttribute('inert');
-      button.style.removeProperty('transform');
-      content.style.removeProperty('transform');
+      owner.clip.removeAttribute('data-moving');
+      owner.clip.removeAttribute('data-following');
+      for (const layer of owner.layers) layer.style.removeProperty('transform');
     };
   }, [endSlot, endMarker, topRef, floatingRef, fixedAnchorRef]);
   useBrowserLayoutEffect(() => { restoreEntry.current?.(); }, [scrollKey]);
