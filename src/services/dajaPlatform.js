@@ -155,6 +155,7 @@ function normalizeUser(data) {
     emailVerified: Boolean(user.emailVerified || user.email_verified),
     providerData: user.providerData || user.identities || [],
     hasPassword: Boolean(user.hasPassword ?? user.has_password),
+    emailLogin: user.emailLogin === true,
     googleLinked: Boolean(user.googleLinked ?? user.google_linked),
     passkeyCount: Number(user.passkeyCount ?? 0),
   };
@@ -296,6 +297,14 @@ export const authApi = {
   async sessionProfile() {
     const data = await apiRequest('/customer-auth/me', { query: { include: 'profile' } });
     return { user: normalizeUser(data), profile: data?.profile, staffCandidate: data?.staffCandidate };
+  },
+  requestEmailCode(email) {
+    return apiRequest('/customer-auth/email-code/request', { method: 'POST', auth: false, body: { email } });
+  },
+  async verifyEmailCode(email, code) {
+    const data = await apiRequest('/customer-auth/email-code/verify', { method: 'POST', auth: false, body: { email, code } });
+    setAuthTokens(data);
+    return normalizeUser(data);
   },
   async login(payload) {
     const data = await apiRequest('/customer-auth/login', {
@@ -1683,7 +1692,36 @@ export const reviewsApi = {
   },
 };
 
+const welcomeRequestKey = 'daja_welcome_request';
 export const novostiApi = {
+  async requestAccount({ firstName, lastName, email }) {
+    const previous = this.welcomeBrowserKey();
+    const browserKey = previous || crypto.randomUUID();
+    await apiRequest('/newsletter/welcome-account', {
+      method: 'POST', auth: false, body: { firstName, lastName, email, browserKey, acceptedMarketing: true }
+    });
+    writeStoredValue(welcomeRequestKey, JSON.stringify({ browserKey, until: Date.now() + 86400_000 }), 'necessary');
+  },
+  welcomeBrowserKey() {
+    try {
+      const saved = JSON.parse(readStoredValue(welcomeRequestKey, 'necessary'));
+      if (saved?.until > Date.now()) return saved.browserKey;
+      if (saved) writeStoredValue(welcomeRequestKey, null, 'necessary');
+    } catch { /* The email can also be entered on the confirmation page. */ }
+    return null;
+  },
+  async confirmAccount(token, proof) {
+    const result = await apiRequest('/newsletter/welcome-account/confirm', {
+      method: 'POST', auth: Boolean(getAccessToken()), retry: false, body: { token, ...proof }
+    });
+    if (result?.webSession || result?.accessToken) {
+      setAuthTokens(result);
+      writeStoredValue('daja_welcome_promo_removed_for', null, 'necessary');
+      window.dispatchEvent(new Event('daja:newsletter-changed'));
+    }
+    writeStoredValue(welcomeRequestKey, null, 'necessary');
+    return result;
+  },
   async subscribe(email, {
     source = 'site',
     deliveryChannel = 'email',

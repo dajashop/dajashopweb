@@ -9,13 +9,11 @@ import {
   Mail,
   FileText,
   ArrowRight,
-  Loader2,
-  Check,
 } from 'lucide-react';
 import './Footer.css';
 import SocialLinks from './SocialLinks.jsx';
 import { useAuth } from '../hooks/useAuth.js';
-import { novostiApi } from '../services/dajaPlatform';
+import WelcomeAccountModal from './modals/WelcomeAccountModal.jsx';
 import { useConsent } from '../context/ConsentContext.jsx';
 
 export default function Footer() {
@@ -24,56 +22,7 @@ export default function Footer() {
   const year = new Date().getFullYear();
   const { openSettings } = useConsent();
   const { user } = useAuth();
-  const [enteredEmail, setEnteredEmail] = useState(null);
-  const [busy, setBusy] = useState(null);
-  const [subscription, setSubscription] = useState(null);
-  const [verificationSent, setVerificationSent] = useState(false);
-  const [error, setError] = useState('');
-  const accountEmail = user?.email || '';
-  const email = enteredEmail ?? accountEmail;
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (busy) return;
-    if (!e.currentTarget.elements.newsletterEmail.validity.valid) {
-      setError('Unesite validnu email adresu.');
-      return;
-    }
-    const address = email.trim();
-    setBusy('subscribe');
-    setError('');
-    try {
-      const result = await novostiApi.subscribe(address, {
-        source: 'footer',
-        acceptedMarketing: true,
-        authenticated: accountEmail.toLowerCase() === address.toLowerCase(),
-      });
-      if (!result?.active) {
-        setError('Prijava na novosti trenutno nije dostupna. Pokušajte ponovo.');
-        return;
-      }
-      setSubscription({ ...result, address });
-      setVerificationSent(false);
-    } catch (requestError) {
-      setError(requestError.message || 'Prijava na novosti nije uspela.');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const sendVerification = async () => {
-    if (!subscription || busy) return;
-    setBusy('verify');
-    setError('');
-    try {
-      await novostiApi.sendEmailVerification(subscription.address);
-      setVerificationSent(true);
-    } catch (requestError) {
-      setError(requestError.message || 'Slanje linka nije uspelo. Pokušajte ponovo.');
-    } finally {
-      setBusy(null);
-    }
-  };
+  const [offerOpen, setOfferOpen] = useState(false);
 
   return (
     <footer className="footer">
@@ -83,59 +32,14 @@ export default function Footer() {
           <div className="footer-newsletter-text">
             <h3>{translateText('Budite u toku')}</h3>
             <p>{translateText('Prijavite se za ekskluzivne ponude, novitete i savete o satovima.')}</p>
-            <p className="footer-newsletter-offer"><strong>{translateText('10% na prvu porudžbinu')}</strong> {translateText('uz potvrđenu email adresu.')}</p>
+            <p className="footer-newsletter-offer"><strong>{translateText('10% na prvu porudžbinu')}</strong> {translateText('uz DajaShop nalog i potvrđen email.')}</p>
           </div>
 
           <div className="footer-newsletter-form">
-            {subscription ? (
-              <div className="footer-newsletter-success">
-                <div className="footer-newsletter-check" aria-hidden="true"><Check size={20} strokeWidth={2.8} /></div>
-                <div>
-                  <strong role="status">{translateText(subscription.alreadySubscribed ? 'Već ste prijavljeni na DajaShop novosti.' : 'Uspešno ste se prijavili na DajaShop novosti.')}</strong>
-                  {subscription.welcomeEmailQueued ? (
-                    <p>{translateText('Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.')}</p>
-                  ) : verificationSent ? (
-                    <p role="status">{translateText('Link za verifikaciju je zatražen. Proverite prijemno sanduče i neželjenu poštu.')}</p>
-                  ) : (
-                    <button type="button" className="footer-newsletter-action" disabled={Boolean(busy)} onClick={sendVerification}>
-                      {translateText(busy === 'verify' ? 'Šaljemo link...' : 'Pošalji verifikacioni link')}
-                    </button>
-                  )}
-                  <button type="button" className="footer-newsletter-action footer-newsletter-action--secondary" disabled={Boolean(busy)} onClick={() => { setSubscription(null); setError(''); }}>
-                    {translateText('Unesi drugu email adresu')}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit} noValidate>
-                <div className="footer-input-wrapper">
-                  <Mail className="footer-input-icon" size={18} aria-hidden="true" />
-                  <input
-                    type="email"
-                    name="newsletterEmail"
-                    autoComplete="email"
-                    placeholder={translateText('Vaša email adresa...')}
-                    aria-label={translateText('Email adresa')}
-                    aria-describedby="footer-newsletter-consent"
-                    value={email}
-                    onFocus={(event) => event.currentTarget.select()}
-                    onClick={(event) => { if (enteredEmail === null) event.currentTarget.select(); }}
-                    onChange={(event) => { setEnteredEmail(event.target.value); setError(''); }}
-                    disabled={Boolean(busy)}
-                    maxLength={254}
-                    required
-                  />
-                  <button type="submit" className="footer-submit-btn" disabled={Boolean(busy)} aria-label={translateText('Prijavi me')}>
-                    {busy === 'subscribe' ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
-                    <span className="btn-text">{translateText('Prijavi me')}</span>
-                  </button>
-                </div>
-                <p id="footer-newsletter-consent" className="footer-newsletter-consent-notice">
-                  {translateText('Klikom na „Prijavi me“ pristajete na novosti i ponude emailom. Možete se odjaviti iz svake poruke.')} <Link to="/privacy">{translateText('Politika privatnosti')}</Link>
-                </p>
-              </form>
-            )}
-            {error && <p className="footer-newsletter-error" role="alert">{translateText(error)}</p>}
+            <button className="footer-submit-btn" type="button" aria-haspopup="dialog" onClick={() => setOfferOpen(true)}>
+              {translateText('Preuzmi 10% popusta')} <ArrowRight size={18} aria-hidden="true" />
+            </button>
+            {offerOpen && <WelcomeAccountModal user={user} onClose={() => setOfferOpen(false)} />}
           </div>
         </div>
       </div>

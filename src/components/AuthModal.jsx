@@ -43,7 +43,7 @@ const REGEX = {
 };
 
 const LAST_LOGIN_STORAGE_KEY = 'daja_last_login';
-const LAST_LOGIN_PROVIDERS = ['password', 'google', 'passkey'];
+const LAST_LOGIN_PROVIDERS = ['email-code', 'password', 'google', 'passkey'];
 
 function readLastLogin() {
   try {
@@ -196,6 +196,9 @@ export default function AuthModal() {
   // State
   const [identity, setIdentity] = useState('');
   const [password, setPassword] = useState('');
+  const [emailMethod, setEmailMethod] = useState('code');
+  const [codeAddress, setCodeAddress] = useState('');
+  const [emailCode, setEmailCode] = useState('');
   const passwordRequirements = [
     { label: 'Min. 8 karaktera', met: password.trim().length >= 8 },
     { label: '1 veliko slovo', met: /[A-Z]/.test(password) },
@@ -267,10 +270,13 @@ export default function AuthModal() {
     wasAuthOpenRef.current = authOpen;
     const savedLogin = readLastLogin();
     const shouldSuggestEmail = Boolean(
-      authOpen && mode === 'login' && savedLogin?.provider === 'password',
+      authOpen && mode === 'login' && ['password', 'email-code'].includes(savedLogin?.provider),
     );
 
     setLastLogin(savedLogin);
+    setEmailMethod(savedLogin?.provider === 'password' ? 'password' : 'code');
+    setCodeAddress('');
+    setEmailCode('');
     if (!authOpen || isOpening) {
       setPhoneRegistrationNotice(false);
       setIdentity(shouldSuggestEmail ? savedLogin.email : '');
@@ -316,7 +322,8 @@ export default function AuthModal() {
   const phoneChannels = usePhoneVerification();
   const phoneAvailable = phoneChannels.sms || phoneChannels.whatsapp;
   const isPhone = phoneAvailable && isLogin && idType === 'phone';
-  const showPassword = !isPhone;
+  const emailCodeLogin = isLogin && !isPhone && emailMethod === 'code';
+  const showPassword = !isPhone && !emailCodeLogin;
 
   // --- HANDLERS ---
 
@@ -614,12 +621,32 @@ export default function AuthModal() {
 
   async function onSubmit(e) {
     e.preventDefault();
+    if (loading) return;
+    if (emailCodeLogin && codeAddress) {
+      setLoading(true);
+      setErrors({});
+      try {
+        await authApi.verifyEmailCode(codeAddress, emailCode);
+        saveLastLogin('email-code', codeAddress);
+        hideAuth();
+        openFlash('Prijava uspešna', 'Dobro došli nazad! ⌚');
+      } catch (err) { setErrors({ emailCode: err.message }); }
+      finally { setLoading(false); }
+      return;
+    }
     if (!validateForm()) {
       setSubmitCount((prev) => prev + 1);
       return;
     }
     setLoading(true);
     try {
+      if (emailCodeLogin) {
+        const address = identity.trim().toLowerCase();
+        await authApi.requestEmailCode(address);
+        setCodeAddress(address);
+        setEmailCode('');
+        return;
+      }
       if (isLogin) {
         const r = await login({ identity, password, phoneChannel });
         if (r === 'phone-code') {
@@ -859,7 +886,17 @@ export default function AuthModal() {
                       inert={isLogin !== loginPane}
                     >
                       <div className="pane-inner" ref={loginPane ? loginSizeRef : registerSizeRef}>
-                        {translateText(loginPane && forgotPassword ? (
+                        {translateText(loginPane && codeAddress ? (
+                          <form className="form" onSubmit={onSubmit}>
+                            <p role="status">{translateText('Ako je adresa potvrđena na nalogu, kod za prijavu stiže na')} <strong>{codeAddress}</strong>. {translateText('Kod važi 10 minuta.')}</p>
+                            <label className="field"><span>{translateText('Kod iz mejla')}</span>
+                              <div className="input"><input autoFocus value={emailCode} onChange={event => setEmailCode(event.target.value.replace(/\D/g, '').slice(0,6))} required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code" /></div>
+                            </label>
+                            <ErrorMessage message={errors.emailCode} />
+                            <button className="btn-primary w-full" disabled={loading || emailCode.length !== 6}>{translateText('Prijavi se')}</button>
+                            <button type="button" className="auth-forgot-password" disabled={loading} onClick={() => { setCodeAddress(''); setEmailCode(''); setErrors({}); }}>{translateText('Promeni email ili zatraži novi kod')}</button>
+                          </form>
+                        ) : loginPane && forgotPassword ? (
                           <PasswordResetRequest
                             email={passwordResetEmail}
                             error={passwordResetError}
@@ -1021,7 +1058,11 @@ export default function AuthModal() {
                             </label>
                             {isPhone && loginPane && <PhoneVerificationPicker value={phoneChannel} onChange={setPhoneChannel} channels={phoneChannels} disabled={loading} />}
 
-                            {showPassword && (
+                            {loginPane && !isPhone && <button type="button" className="auth-forgot-password"
+                              disabled={loading} onClick={() => { setEmailMethod(emailMethod === 'code' ? 'password' : 'code'); setErrors({}); }}>
+                              {translateText(emailMethod === 'code' ? 'Prijavi se lozinkom' : 'Prijavi se kodom na email')}
+                            </button>}
+                            {(!loginPane || showPassword) && (
                               <label className="field">
                                 <span>{translateText("Lozinka")}</span>
                                 <div
@@ -1098,7 +1139,7 @@ export default function AuthModal() {
                                   ? 'Prijavljivanje...'
                                   : 'Kreiranje naloga...'
                                 : loginPane
-                                ? 'Prijavi se'
+                                ? emailCodeLogin ? 'Pošalji kod na email' : 'Prijavi se'
                                 : 'Napravi nalog')}
                             </Motion.button>
                             <div

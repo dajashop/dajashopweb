@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check } from 'lucide-react';
 import './NewsletterModal.css';
+import WelcomeAccountModal from './WelcomeAccountModal.jsx';
 import NotificationChannelPicker, { notificationChannelAvailable, notificationChannelNotice } from '../NotificationChannelPicker.jsx';
 import { novostiApi } from '../../services/dajaPlatform';
 import { useConsent } from '../../context/ConsentContext.jsx';
@@ -12,6 +13,7 @@ export default function NewsletterModal() {
   const { t: translateText, localizePath } = useStorefront();
 
   const { preferencesAllowed, policy } = useConsent();
+  const [offerOpen, setOfferOpen] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -46,7 +48,7 @@ export default function NewsletterModal() {
     const panel = panelRef.current;
     closeRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event) => {
-      if (event.key === 'Escape' && panel?.contains(document.activeElement)) {
+      if (event.key === 'Escape' && !panel?.querySelector('dialog[open]') && panel?.contains(document.activeElement)) {
         event.preventDefault();
         event.stopPropagation();
         handleClose();
@@ -187,7 +189,8 @@ export default function NewsletterModal() {
                 <div className="newsletter-copy">
                   <p>{translateText('Prijavite se za ponude, novitete i savete o satovima.')}</p>
                   {isEmailChannel && (
-                    <p>{translateText('Za dobrodošlicu, ostvarite')} <strong>{translateText('10% popusta')}</strong> {translateText('na prvu kupovinu.')}</p>
+                    <><button type="button" className="newsletter-submit" aria-haspopup="dialog" onClick={() => setOfferOpen(true)}>{translateText('Preuzmi 10% popusta')}</button>
+                      {offerOpen && <WelcomeAccountModal onClose={() => setOfferOpen(false)} />}</>
                   )}
                 </div>
                 <form className="newsletter-form" onSubmit={handleSubmit}>

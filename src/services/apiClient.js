@@ -183,6 +183,7 @@ export async function apiRequest(path, options = {}) {
   const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
   const changesSession = mutation && (
     /^\/customer-auth\/(?:login|register|logout)$/.test(path) ||
+    path === '/newsletter/welcome-account/confirm' || path === '/customer-auth/email-code/verify' ||
     (path === '/customer-auth/phone/verify' && !auth)
   );
   if (changesSession && !options.sessionLocked) return withSessionLock(() => apiRequest(path, { ...options, sessionLocked: true }));

@@ -67,6 +67,7 @@ export default function SecuritySection({ user }) {
 
   // Google Linked Status
   const hasPassword = Boolean(user?.hasPassword);
+  const emailLogin = user?.emailLogin === true;
   const isGoogleLinked = Boolean(user?.googleLinked);
 
   // --- HANDLER ZA GOOGLE ---
@@ -128,8 +129,8 @@ export default function SecuritySection({ user }) {
 
     setLoading(true);
     try {
-      if (hasPassword) {
-        await customerApi.updatePassword({ currentPassword: passForm.current, newPassword: passForm.new });
+      if (hasPassword || emailLogin) {
+        await customerApi.updatePassword({ ...(hasPassword ? { currentPassword: passForm.current } : {}), newPassword: passForm.new });
       } else {
         if (!sentPhone || !/^\d{6}$/.test(smsCode)) return;
         await confirmFirebasePhone(sentPhone, smsCode, 'password', passForm.new);
@@ -140,7 +141,7 @@ export default function SecuritySection({ user }) {
         'Uspeh',
         hasPassword
           ? 'Lozinka je uspešno promenjena.'
-          : translateText('Lozinka je dodata i broj telefona je potvrđen.'),
+          : emailLogin ? 'Lozinka je sačuvana.' : translateText('Lozinka je dodata i broj telefona je potvrđen.'),
         'success',
       );
       setIsEditingPassword(false);
@@ -220,11 +221,11 @@ export default function SecuritySection({ user }) {
                     <p className="text-sm text-[var(--color-muted)] leading-relaxed">
                       {translateText(hasPassword
                         ? 'Koristite jaku lozinku koju ne koristite na drugim sajtovima. Preporučujemo kombinaciju slova, brojeva i simbola.'
-                        : 'Prijavljeni ste preko Google naloga. Dodajte lozinku ako želite da se ubuduće prijavite i emailom, kada vam Google prijava nije praktična.')}
+                        : emailLogin ? 'Za prijavu možete koristiti kod iz mejla ili dodati lozinku.' : 'Prijavljeni ste preko Google naloga. Dodajte lozinku ako želite da se ubuduće prijavite i emailom, kada vam Google prijava nije praktična.')}
                     </p>
                     <div className="mt-4 flex items-center gap-2 text-xs font-medium text-green-500 bg-green-500/10 px-3 py-1.5 rounded-lg w-fit">
                       <CheckCircle2 size={14} />
-                      <span>{translateText(hasPassword ? 'Lozinka je aktivna' : 'Google prijava je aktivna')}</span>
+                      <span>{translateText(hasPassword ? 'Lozinka je aktivna' : emailLogin ? 'Prijava kodom na email je aktivna' : 'Google prijava je aktivna')}</span>
                     </div>
                   </Motion.div>
                 ) : (
@@ -235,7 +236,7 @@ export default function SecuritySection({ user }) {
                     onSubmit={onUpdatePassword}
                     className="flex flex-col gap-3 mt-2"
                   >
-                    {!hasPassword && (
+                    {!hasPassword && !emailLogin && (
                       <>
                         <p className="text-sm text-[var(--color-muted)]">
                           {translateText('Za dodavanje lozinke potvrdite broj SMS kodom. Broj će se sačuvati kao potvrđen na vašem nalogu.')}
@@ -334,7 +335,7 @@ export default function SecuritySection({ user }) {
                       >{translateText("Otkaži")}</button>
                       <button
                         type="submit"
-                        disabled={loading || (!hasPassword && (!sentPhone || smsCode.length !== 6))}
+                        disabled={loading || (!hasPassword && !emailLogin && (!sentPhone || smsCode.length !== 6))}
                         className="px-3 py-1.5 rounded-lg text-xs font-bold text-[var(--color-bg)] bg-[var(--color-primary)] hover:opacity-90 transition flex items-center gap-2"
                       >
                         {loading ? (

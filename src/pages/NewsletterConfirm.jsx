@@ -1,14 +1,22 @@
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { useEmailLinkRequest } from '../hooks/useEmailLinkRequest.js';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Mail, Loader2 } from 'lucide-react';
 import { novostiApi, productAlertsApi, productAlertSubscriptions } from '../services/dajaPlatform.js';
 import { isEmailLinkToken, isInvalidEmailLink } from '../utils/emailErrors.js';
 import SEOHead from '../components/seo/SEOHead.jsx';
+import WelcomeAccountConfirm from './WelcomeAccountConfirm.jsx';
 import './ResetPassword.css';
 
 export default function NewsletterConfirm({ productAlert = false }) {
+  const { hash } = useLocation();
+  const token = new URLSearchParams(hash.slice(1)).get('welcome');
+  if (!productAlert && token) return <WelcomeAccountConfirm key={token} token={token} />;
+  return <SubscriptionConfirm productAlert={productAlert} />;
+}
+
+function SubscriptionConfirm({ productAlert }) {
   const { t: translateText } = useStorefront();
 
   const [params] = useSearchParams();
@@ -65,7 +73,7 @@ export default function NewsletterConfirm({ productAlert = false }) {
         : productAlert ? 'Potvrdite obaveštenje za artikal.' : 'Potvrda email adrese')}</h1>
       <p className="reset-password-page__copy">{translateText(status === 'success'
         ? productAlert ? active ? 'Obaveštenje je uključeno. Odjava je dostupna u svakoj poruci.' : 'Obaveštenje je već isključeno ili više nije potrebno. Nova prijava je dostupna na stranici artikla.'
-          : welcomeCode ? 'Koristite ovu email adresu prilikom kupovine i otvorite korpu u istom pregledaču.' : 'Popust dobrodošlice dostupan je na prvu porudžbinu dok je ponuda aktivna.'
+          : welcomeCode ? 'Prijavite se na DajaShop nalog sa ovom potvrđenom email adresom da biste iskoristili kupon.' : 'Popust dobrodošlice dostupan je na prvu porudžbinu dok je ponuda aktivna.'
         : ['error', 'retry'].includes(status) ? error : productAlert ? 'Klikom na dugme aktivirate traženo obaveštenje za artikal na ovoj email adresi.' : 'Proveravamo verifikacioni link...')}</p>
       {status === 'success' && !productAlert && welcomeCode && (
         <>

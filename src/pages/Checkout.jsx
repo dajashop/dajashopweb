@@ -252,6 +252,9 @@ export default function Checkout() {
        }
      }
      if (!items.length) throw new Error('Vaša korpa je prazna.');
+     if (promo.appliedPromo?.code === 'DOBRODOSLI10' && (!user?.emailVerified || normalizeEmail(form.formData.email) !== normalizeEmail(user.email))) {
+       throw new Error('Za kupon dobrodošlice unesite potvrđenu email adresu u porudžbinu.');
+     }
      const payload = {
        customer: { ...form.formData, address, uid: user?.uid || 'guest' },
        items, confirmCatalogPrice: true, termsVersion: LEGAL_POLICY_VERSION, subtotal: total, discountAmount: discount, subtotalAfterDiscount: total - discount,
