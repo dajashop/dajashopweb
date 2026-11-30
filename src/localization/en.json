@@ -1,4 +1,9 @@
 {
+  "Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.": "Open your welcome email and click “Verify email”.",
+  "Verifikuj email": "Verify email",
+  "Da biste aktivirali kupon, kliknite na dugme „Verifikuj email“. Link važi 24 sata.": "To activate your coupon, click “Verify email”. The link is valid for 24 hours.",
+  "Da biste potvrdili svoju email adresu, kliknite na dugme „Verifikuj email“. Link važi 24 sata.": "To confirm your email address, click “Verify email”. The link is valid for 24 hours.",
+  "Kliknite na „Verifikuj email“ u poruci dobrodošlice i koristite istu email adresu pri kupovini.": "Click “Verify email” in your welcome email and use the same email address at checkout.",
   "Poslednja poznata cena · čeka potvrdu": "Last known price · awaiting confirmation",
   "Provera cene i dostupnosti": "Checking price and availability",
   "Cena u korpi je promenjena. Proverite novi iznos i ponovo potvrdite porudžbinu.": "A price in your cart has changed. Review your new total and confirm your order again.",

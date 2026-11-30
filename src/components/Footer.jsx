@@ -15,7 +15,7 @@ import {
 import './Footer.css';
 import SocialLinks from './SocialLinks.jsx';
 import { useAuth } from '../hooks/useAuth.js';
-import { customerApi, novostiApi } from '../services/dajaPlatform';
+import { novostiApi } from '../services/dajaPlatform';
 import { useConsent } from '../context/ConsentContext.jsx';
 
 export default function Footer() {
@@ -31,8 +31,6 @@ export default function Footer() {
   const [error, setError] = useState('');
   const accountEmail = user?.email || '';
   const email = enteredEmail ?? accountEmail;
-  const emailVerified = subscription?.emailVerified ||
-    (user?.emailVerified && subscription?.address.toLowerCase() === accountEmail.toLowerCase());
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -68,15 +66,7 @@ export default function Footer() {
     setBusy('verify');
     setError('');
     try {
-      if (accountEmail.toLowerCase() === subscription.address.toLowerCase()) {
-        const result = await customerApi.requestEmailVerification();
-        if (result.status === 'already_verified') {
-          setSubscription(current => ({ ...current, emailVerified: true }));
-          return;
-        }
-      } else {
-        await novostiApi.sendEmailVerification(subscription.address);
-      }
+      await novostiApi.sendEmailVerification(subscription.address);
       setVerificationSent(true);
     } catch (requestError) {
       setError(requestError.message || 'Slanje linka nije uspelo. Pokušajte ponovo.');
@@ -102,20 +92,15 @@ export default function Footer() {
                 <div className="footer-newsletter-check" aria-hidden="true"><Check size={20} strokeWidth={2.8} /></div>
                 <div>
                   <strong role="status">{translateText(subscription.alreadySubscribed ? 'Već ste prijavljeni na DajaShop novosti.' : 'Uspešno ste se prijavili na DajaShop novosti.')}</strong>
-                  {!emailVerified ? (
-                    <>
-                      <p>{translateText('Još jedan korak do 10% na prvu porudžbinu. Potvrdite svoju email adresu.')}</p>
-                      {verificationSent ? (
-                        <p role="status">{translateText('Link za verifikaciju je zatražen. Proverite prijemno sanduče i neželjenu poštu.')}</p>
-                      ) : (
-                        <button type="button" className="footer-newsletter-action" disabled={Boolean(busy)} onClick={sendVerification}>
-                          {translateText(busy === 'verify' ? 'Šaljemo link...' : 'Pošalji verifikacioni link')}
-                        </button>
-                      )}
-                    </>
-                  ) : subscription.kodDobrodoslice ? (
-                    <p>{translateText('Email je potvrđen. Iskoristite 10% na prvu porudžbinu uz kod')} <b>{subscription.kodDobrodoslice}</b>.</p>
-                  ) : <p>{translateText('Email adresa je potvrđena.')}</p>}
+                  {subscription.welcomeEmailQueued ? (
+                    <p>{translateText('Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.')}</p>
+                  ) : verificationSent ? (
+                    <p role="status">{translateText('Link za verifikaciju je zatražen. Proverite prijemno sanduče i neželjenu poštu.')}</p>
+                  ) : (
+                    <button type="button" className="footer-newsletter-action" disabled={Boolean(busy)} onClick={sendVerification}>
+                      {translateText(busy === 'verify' ? 'Šaljemo link...' : 'Pošalji verifikacioni link')}
+                    </button>
+                  )}
                   <button type="button" className="footer-newsletter-action footer-newsletter-action--secondary" disabled={Boolean(busy)} onClick={() => { setSubscription(null); setError(''); }}>
                     {translateText('Unesi drugu email adresu')}
                   </button>

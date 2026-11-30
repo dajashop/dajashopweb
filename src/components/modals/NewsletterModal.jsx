@@ -68,7 +68,7 @@ export default function NewsletterModal() {
     loading: 'Slanje...',
     confirmation: 'Otvorite poruku za potvrdu prijave. Novosti ćete primati tek kada potvrdite svoju email adresu. Proverite i spam folder.',
     'dobrodoslica-sa-kodom': 'Uspešno ste prijavljeni. Proverite inbox i spam folder za poruku dobrodošlice i kod dobrodošlice.',
-    dobrodoslica: 'Proverite inbox i spam folder za poruku dobrodošlice.',
+    dobrodoslica: 'Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.',
     success: 'Prijavljeni ste na DajaShop novosti. Uskoro ćete dobijati novitete i savete.',
     duplicate: 'Ova email adresa je već prijavljena na DajaShop novosti.',
   }[status] || '';
@@ -100,7 +100,7 @@ export default function NewsletterModal() {
         setStatus(
           subscription?.imaPravoNaKodDobrodoslice
             ? 'dobrodoslica-sa-kodom'
-            : subscription?.poslatMailDobrodoslice
+            : subscription?.welcomeEmailQueued || subscription?.poslatMailDobrodoslice
               ? 'dobrodoslica'
               : 'success',
         );
@@ -161,7 +161,7 @@ export default function NewsletterModal() {
               <div className="newsletter-success">
                 <div className="success-icon"><Check size={32} /></div>
                 <h2 id={titleId}>{translateText("Dobro došli!")}</h2>
-                <p>{translateText("Proverite inbox i spam folder za poruku dobrodošlice.")}</p>
+                <p>{translateText('Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.')}</p>
               </div>
             )}
 

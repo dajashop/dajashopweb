@@ -75,7 +75,9 @@ export default function PrivacySection({ user }) {
       });
       if (!subscription?.active) throw new Error('Prijava na novosti trenutno nije dostupna. Pokušajte ponovo.');
       await refresh();
-      setNotice('Prijavljeni ste na novosti.');
+      setNotice(subscription.welcomeEmailQueued
+        ? 'Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.'
+        : 'Prijavljeni ste na novosti.');
     } catch (requestError) {
       setError(requestError.message || 'Prijava na novosti nije uspela.');
     } finally {

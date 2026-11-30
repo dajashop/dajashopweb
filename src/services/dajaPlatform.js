@@ -1708,9 +1708,6 @@ export const novostiApi = {
         ...(policyVersion ? { policyVersion } : {}),
       },
     });
-    if (subscription?.kodDobrodoslice) {
-      writeStoredValue('daja_kod_dobrodoslice_na_cekanju', subscription.kodDobrodoslice, 'necessary');
-    }
     writeStoredValue('daja_welcome_promo_removed_for', null, 'necessary');
     window.dispatchEvent(new Event('daja:newsletter-changed'));
     return subscription;
