@@ -1,6 +1,6 @@
 import AdminSkeleton from '../../../components/AdminSkeleton.jsx';
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Loader2, Send } from 'lucide-react';
+import { AlertTriangle, FileText, Loader2, Send } from 'lucide-react';
 import { privacyAdminApi } from '../../../services/dajaPlatform.js';
 import { useConsent } from '../../../context/ConsentContext.jsx';
 
@@ -10,6 +10,7 @@ export default function PolicyPublicationPanel() {
   const [summary, setSummary] = useState('');
   const [material, setMaterial] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -37,20 +38,35 @@ export default function PolicyPublicationPanel() {
     setError('');
     setNotice('');
     try {
-      const result = await privacyAdminApi.publish({
+      await privacyAdminApi.publish({
         version: policy.version,
         material,
         changeSummary: summary.trim(),
       });
       setSummary('');
-      setNotice(material
-        ? `Objava je sačuvana; ${result.recipientCount} poruka je stavljeno u red.`
-        : 'Nematerijalna izmena je sačuvana bez slanja emaila.');
+      setNotice('Verzija je objavljena na sajtu.');
       await load();
     } catch (requestError) {
       setError(requestError.message || 'Objava nije uspela.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const sendNotification = async (publication) => {
+    if (sending || !publication.canSend || publication.notificationRequestedAt) return;
+    if (!window.confirm('Poslati obaveštenje za verziju ' + publication.version + ' verifikovanim kupcima i aktivnim newsletter pretplatnicima?')) return;
+    setSending(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await privacyAdminApi.notify(publication.id, publication.publishedAt);
+      setNotice(result.alreadyRequested ? 'Slanje za ovu verziju je već pokrenuto.' : 'Broj primalaca stavljenih u red za slanje: ' + result.recipientCount + '.');
+      await load();
+    } catch (requestError) {
+      setError(requestError.message || 'Slanje nije pokrenuto.');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -79,10 +95,10 @@ export default function PolicyPublicationPanel() {
         </label>
         <label className="flex items-start gap-2 text-sm text-neutral-700">
           <input type="checkbox" checked={material} onChange={(event) => setMaterial(event.target.checked)} disabled={saving || !policy.ready} className="mt-1" />
-          <span><strong>Materijalna izmena</strong><br />Pita korisnike ponovo za pristanak i šalje email verifikovanim nalozima i aktivnim newsletter pretplatnicima.</span>
+          <span><strong>Materijalna izmena</strong><br />Pita korisnike ponovo za pristanak. Obaveštenje mejlom pokreće se zasebno.</span>
         </label>
         <button type="submit" disabled={saving || !policy.ready} className="inline-flex w-fit items-center gap-2 rounded-lg bg-neutral-900 px-4 py-2.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
-          {saving ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />} Objavi verziju
+          {saving ? <Loader2 size={17} className="animate-spin" /> : <FileText size={17} />} Objavi verziju na sajtu
         </button>
       </form>
       <div>
@@ -93,6 +109,12 @@ export default function PolicyPublicationPanel() {
               <li key={publication.id} className="p-3 text-sm">
                 <div className="flex flex-wrap justify-between gap-2 font-semibold"><span>{publication.version}</span><span>{publication.material ? 'Materijalna' : 'Nematerijalna'} · {publication.sentCount}/{publication.recipientCount} poslato</span></div>
                 <p className="mt-1 text-neutral-500">{publication.changeSummary}</p>
+                {publication.notificationRequestedAt ? <p className="mt-2">Ručno slanje pokrenuto {new Date(publication.notificationRequestedAt).toLocaleString("sr-RS")}.</p>
+                  : publication.canSend && publication.active && policy.ready && (
+                    <button type="button" disabled={sending || saving || loading} onClick={() => sendNotification(publication)} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 font-semibold disabled:opacity-50">
+                      <Send size={15} /> Pošalji obaveštenje mejlom
+                    </button>
+                  )}
               </li>
             ))}
           </ul>

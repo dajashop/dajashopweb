@@ -1784,8 +1784,15 @@ export const privacyAdminApi = {
   listPublications() {
     return apiRequest('/privacy/admin/publications', { staff: true });
   },
+  notify(id, publishedAt) {
+    return apiRequest('/privacy/admin/publications/' + encodeURIComponent(id) + '/notify', {
+      method: 'POST',
+      staff: true,
+      body: { publishedAt },
+    });
+  },
   publish(payload) {
-    return apiRequest('/privacy/admin/publications', {
+    return apiRequest('/privacy/admin/publications/publish-only', {
       method: 'POST',
       staff: true,
       body: payload,
