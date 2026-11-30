@@ -4,7 +4,7 @@ import { useStorefront } from '../../localization/StorefrontContext.jsx';
 import { novostiApi } from '../../services/dajaPlatform.js';
 import './WelcomeAccountModal.css';
 
-export default function WelcomeAccountModal({ user, onClose }) {
+export default function WelcomeAccountModal({ user, initialEmail, onClose }) {
   const { t, localizePath } = useStorefront();
   const dialog = useRef(null);
   const [status, setStatus] = useState('ready');
@@ -46,7 +46,7 @@ export default function WelcomeAccountModal({ user, onClose }) {
           <label>{t('Ime')}<input name="firstName" autoComplete="given-name" defaultValue={user?.firstName || ''} required maxLength={100} pattern={'.*\\S.*'} /></label>
           <label>{t('Prezime')}<input name="lastName" autoComplete="family-name" defaultValue={user?.lastName || ''} required maxLength={100} pattern={'.*\\S.*'} /></label>
         </div>
-        <label>{t('Email adresa')}<input name="email" type="email" autoComplete="email" defaultValue={user?.email || ''} required maxLength={240} /></label>
+        <label>{t('Email adresa')}<input name="email" type="email" autoComplete="email" defaultValue={initialEmail ?? user?.email ?? ''} required maxLength={240} /></label>
         <p>{t('Poslaćemo vam mejl dobrodošlice. Klikom potvrđujete adresu i prijavljujete se bez lozinke.')}</p>
         {error && <p role="alert">{t(error)}</p>}
         <button className="welcome-account__submit" disabled={status === 'sending'}>{t(status === 'sending' ? 'Slanje...' : 'Pošalji mi kupon')}</button>

@@ -1,31 +1,23 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Check } from 'lucide-react';
+import { X } from 'lucide-react';
 import './NewsletterModal.css';
-import WelcomeAccountModal from './WelcomeAccountModal.jsx';
-import NotificationChannelPicker, { notificationChannelAvailable, notificationChannelNotice } from '../NotificationChannelPicker.jsx';
-import { novostiApi } from '../../services/dajaPlatform';
+import NotificationChannelPicker from '../NotificationChannelPicker.jsx';
 import { useConsent } from '../../context/ConsentContext.jsx';
 import { readStoredValue, writeStoredValue } from '../../services/consentStorage.js';
 
-export default function NewsletterModal() {
+export default function NewsletterModal({ onSignup }) {
   const { t: translateText, localizePath } = useStorefront();
 
-  const { preferencesAllowed, policy } = useConsent();
-  const [offerOpen, setOfferOpen] = useState(false);
+  const { preferencesAllowed } = useConsent();
   const [isVisible, setIsVisible] = useState(false);
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   const [deliveryChannel, setDeliveryChannel] = useState('email');
   const isEmailChannel = deliveryChannel === 'email';
-  const [status, setStatus] = useState('idle');
-  const [errorMsg, setErrorMsg] = useState('');
   const panelRef = useRef(null);
   const closeRef = useRef(null);
-  const emailRef = useRef(null);
   const titleId = useId();
-  const errorId = useId();
 
   useEffect(() => {
     if (!preferencesAllowed) {
@@ -33,13 +25,16 @@ export default function NewsletterModal() {
       return undefined;
     }
     if (readStoredValue('dajashop_newsletter_seen', 'preferences')) return undefined;
-    const timer = window.setTimeout(() => setIsVisible(true), 10_000);
+    const timer = window.setTimeout(() => {
+      if (readStoredValue('dajashop_newsletter_seen', 'preferences')) return;
+      writeStoredValue('dajashop_newsletter_seen', 'true', 'preferences');
+      setIsVisible(true);
+    }, 10_000);
     return () => window.clearTimeout(timer);
   }, [preferencesAllowed]);
 
   const handleClose = useCallback(() => {
     setIsVisible(false);
-    writeStoredValue('dajashop_newsletter_seen', 'true', 'preferences');
   }, []);
 
   useEffect(() => {
@@ -48,7 +43,7 @@ export default function NewsletterModal() {
     const panel = panelRef.current;
     closeRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event) => {
-      if (event.key === 'Escape' && !panel?.querySelector('dialog[open]') && panel?.contains(document.activeElement)) {
+      if (event.key === 'Escape' && panel?.contains(document.activeElement)) {
         event.preventDefault();
         event.stopPropagation();
         handleClose();
@@ -66,56 +61,10 @@ export default function NewsletterModal() {
     };
   }, [isVisible, handleClose]);
 
-  const announcement = {
-    loading: 'Slanje...',
-    confirmation: 'Otvorite poruku za potvrdu prijave. Novosti ćete primati tek kada potvrdite svoju email adresu. Proverite i spam folder.',
-    'dobrodoslica-sa-kodom': 'Uspešno ste prijavljeni. Proverite inbox i spam folder za poruku dobrodošlice i kod dobrodošlice.',
-    dobrodoslica: 'Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.',
-    success: 'Prijavljeni ste na DajaShop novosti. Uskoro ćete dobijati novitete i savete.',
-    duplicate: 'Ova email adresa je već prijavljena na DajaShop novosti.',
-  }[status] || '';
-
-  const handleSubmit = async (event) => {
+  function openSignup(event) {
     event.preventDefault();
-    if (!notificationChannelAvailable(deliveryChannel)) { setErrorMsg(notificationChannelNotice(deliveryChannel)); return; }
-    if (!email || !email.includes('@')) {
-      setErrorMsg('Molimo unesite validnu email adresu.');
-      emailRef.current?.focus();
-      return;
-    }
-    // Keep focus on a control that remains available during and after sending.
-    if (panelRef.current?.contains(document.activeElement)) closeRef.current?.focus({ preventScroll: true });
-    setStatus('loading');
-    setErrorMsg('');
-    try {
-      const subscription = await novostiApi.subscribe(email, {
-        source: 'prozor_novosti',
-        policyVersion: policy?.version,
-        deliveryChannel,
-        acceptedMarketing: true,
-      });
-      if (subscription?.requiresConfirmation) {
-        setStatus('confirmation');
-      } else if (subscription?.alreadySubscribed) {
-        setStatus('duplicate');
-      } else {
-        setStatus(
-          subscription?.imaPravoNaKodDobrodoslice
-            ? 'dobrodoslica-sa-kodom'
-            : subscription?.welcomeEmailQueued || subscription?.poslatMailDobrodoslice
-              ? 'dobrodoslica'
-              : 'success',
-        );
-      }
-    } catch (error) {
-      if (error.status === 409) {
-        setStatus('duplicate');
-        return;
-      }
-      setStatus('error');
-      setErrorMsg(error.message || 'Došlo je do neočekivane greške na serveru.');
-    }
-  };
+    if (isEmailChannel) onSignup(event.currentTarget.elements.newsletterEmail.value);
+  }
 
   return (
     <AnimatePresence>
@@ -147,81 +96,35 @@ export default function NewsletterModal() {
             >
               <X size={24} />
             </button>
-            <p className="newsletter-announcement" role="status" aria-live="polite" aria-atomic="true">{translateText(announcement)}</p>
-
-            {status === 'dobrodoslica-sa-kodom' && (
-              <div className="newsletter-success">
-                <div className="success-icon"><Check size={32} /></div>
-                <h2 id={titleId}>{translateText("Uspešno!")}</h2>
-                <p>{translateText("Uspešno ste prijavljeni. Proverite inbox i spam folder za poruku dobrodošlice i kod dobrodošlice.")}</p>
+            <div className="newsletter-content">
+              <h2 id={titleId}>{translateText('Budite u toku')}</h2>
+              <div className="newsletter-copy">
+                <p>{translateText('Prijavite se za ponude, novitete i savete o satovima.')}</p>
+                {isEmailChannel && (
+                  <p>{translateText('Za dobrodošlicu, ostvarite')} <strong>{translateText('10% popusta')}</strong> {translateText('na prvu kupovinu.')}</p>
+                )}
               </div>
-            )}
-
-            {status === 'confirmation' && <div className="newsletter-success"><div className="success-icon"><Check size={32} /></div><h2 id={titleId}>{translateText("Proverite email")}</h2><p>{translateText("Otvorite poruku za potvrdu prijave. Novosti ćete primati tek kada potvrdite svoju email adresu. Proverite i spam folder.")}</p></div>}
-
-            {status === 'dobrodoslica' && (
-              <div className="newsletter-success">
-                <div className="success-icon"><Check size={32} /></div>
-                <h2 id={titleId}>{translateText("Dobro došli!")}</h2>
-                <p>{translateText('Otvorite mejl dobrodošlice i kliknite na „Verifikuj email“.')}</p>
-              </div>
-            )}
-
-            {status === 'success' && (
-              <div className="newsletter-success">
-                <div className="success-icon"><Check size={32} /></div>
-                <h2 id={titleId}>{translateText("Uspešno!")}</h2>
-                <p>{translateText("Prijavljeni ste na DajaShop novosti. Uskoro ćete dobijati novitete i savete.")}</p>
-              </div>
-            )}
-
-            {status === 'duplicate' && (
-              <div className="newsletter-error duplicate">
-                <div className="success-icon"><Check size={32} /></div>
-                <h2 id={titleId}>{translateText("Već ste prijavljeni!")}</h2>
-                <p>{translateText("Ova email adresa je već prijavljena na DajaShop novosti.")}</p>
-              </div>
-            )}
-
-            {(status === 'idle' || status === 'loading' || status === 'error') && (
-              <div className="newsletter-content">
-                <h2 id={titleId}>{translateText('Budite u toku')}</h2>
-                <div className="newsletter-copy">
-                  <p>{translateText('Prijavite se za ponude, novitete i savete o satovima.')}</p>
-                  {isEmailChannel && (
-                    <><button type="button" className="newsletter-submit" aria-haspopup="dialog" onClick={() => setOfferOpen(true)}>{translateText('Preuzmi 10% popusta')}</button>
-                      {offerOpen && <WelcomeAccountModal onClose={() => setOfferOpen(false)} />}</>
-                  )}
-                </div>
-                <form className="newsletter-form" onSubmit={handleSubmit}>
-                  <NotificationChannelPicker value={deliveryChannel} onChange={(channel) => { setDeliveryChannel(channel); setErrorMsg(''); if (status === 'error') setStatus('idle'); }} disabled={status === 'loading'} contact={isEmailChannel ? email : phone} />
-                  {deliveryChannel !== 'whatsapp' && <>
+              <form className="newsletter-form" onSubmit={openSignup} noValidate>
+                <NotificationChannelPicker value={deliveryChannel} onChange={setDeliveryChannel} />
+                {isEmailChannel && <>
                   <input
-                    ref={emailRef}
-                    type={isEmailChannel ? "email" : "tel"}
-                    autoComplete={isEmailChannel ? "email" : "tel"}
-                    aria-label={translateText(isEmailChannel ? "Vaša email adresa" : "Broj telefona")}
-                    aria-invalid={Boolean(errorMsg)}
-                    aria-describedby={errorMsg ? errorId : undefined}
-                    placeholder={isEmailChannel ? translateText("Vaša email adresa") : "+381601234567"}
+                    type="email"
+                    name="newsletterEmail"
+                    autoComplete="email"
+                    value={email}
+                    onChange={event => setEmail(event.target.value)}
+                    maxLength={240}
+                    aria-label={translateText('Vaša email adresa')}
+                    placeholder={translateText('Vaša email adresa')}
                     className="newsletter-input"
-                    value={isEmailChannel ? email : phone}
-                    onChange={(event) => { (isEmailChannel ? setEmail : setPhone)(event.target.value); setErrorMsg(''); if (status === 'error') setStatus('idle'); }}
-                    disabled={status === 'loading'}
                   />
-                  {(errorMsg || status === 'error') && (
-                    <span id={errorId} role="alert" className="newsletter-message error-message">
-                      {translateText(errorMsg || 'Greška pri slanju. Pokušajte ponovo.')}
-                    </span>
-                  )}
-                  <button type="submit" className="newsletter-submit" disabled={status === 'loading' || !notificationChannelAvailable(deliveryChannel)}>
-                    {translateText(status === 'loading' ? 'Slanje...' : 'Prijavi me')}
+                  <button type="submit" className="newsletter-submit" aria-haspopup="dialog">
+                    {translateText('Prijavi me')}
                   </button>
-                  <p className="newsletter-consent-notice">{translateText('Prijavom prihvatate email novosti i ponude.')} <a href={localizePath('/privacy')}>{translateText('Politika privatnosti')}</a></p>
-                  </>}
-                </form>
-              </div>
-            )}
+                  <p className="newsletter-consent-notice">{translateText('U sledećem koraku potvrđujete prijavu za DajaShop nalog i email novosti.')} <a href={localizePath('/privacy')}>{translateText('Politika privatnosti')}</a></p>
+                </>}
+              </form>
+            </div>
           </motion.div>
         </motion.div>
       )}

@@ -1,5 +1,4 @@
 import { useStorefront } from '../localization/StorefrontContext.jsx';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { seoConfig } from '../config/seo.js';
 import brandLogo from '../assets/dajashop-logo.svg';
@@ -12,17 +11,17 @@ import {
 } from 'lucide-react';
 import './Footer.css';
 import SocialLinks from './SocialLinks.jsx';
-import { useAuth } from '../hooks/useAuth.js';
-import WelcomeAccountModal from './modals/WelcomeAccountModal.jsx';
 import { useConsent } from '../context/ConsentContext.jsx';
 
-export default function Footer() {
+export default function Footer({ accountEmail = '', onSignup }) {
   const { t: translateText } = useStorefront();
 
   const year = new Date().getFullYear();
   const { openSettings } = useConsent();
-  const { user } = useAuth();
-  const [offerOpen, setOfferOpen] = useState(false);
+  function openSignup(event) {
+    event.preventDefault();
+    onSignup(event.currentTarget.elements.newsletterEmail.value);
+  }
 
   return (
     <footer className="footer">
@@ -36,10 +35,29 @@ export default function Footer() {
           </div>
 
           <div className="footer-newsletter-form">
-            <button className="footer-submit-btn" type="button" aria-haspopup="dialog" onClick={() => setOfferOpen(true)}>
-              {translateText('Preuzmi 10% popusta')} <ArrowRight size={18} aria-hidden="true" />
-            </button>
-            {offerOpen && <WelcomeAccountModal user={user} onClose={() => setOfferOpen(false)} />}
+            <form onSubmit={openSignup} noValidate>
+              <div className="footer-input-wrapper">
+                <Mail className="footer-input-icon" size={18} aria-hidden="true" />
+                <input
+                  type="email"
+                  name="newsletterEmail"
+                  autoComplete="email"
+                  placeholder={translateText('Vaša email adresa...')}
+                  aria-label={translateText('Email adresa')}
+                  aria-describedby="footer-newsletter-consent"
+                  defaultValue={accountEmail}
+                  onFocus={event => event.currentTarget.select()}
+                  maxLength={240}
+                />
+                <button type="submit" className="footer-submit-btn" aria-haspopup="dialog">
+                  <ArrowRight size={18} aria-hidden="true" />
+                  <span className="btn-text">{translateText('Prijavi me')}</span>
+                </button>
+              </div>
+              <p id="footer-newsletter-consent" className="footer-newsletter-consent-notice">
+                {translateText('U sledećem koraku potvrđujete prijavu za DajaShop nalog i email novosti.')} <Link to="/privacy">{translateText('Politika privatnosti')}</Link>
+              </p>
+            </form>
           </div>
         </div>
       </div>

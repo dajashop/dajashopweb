@@ -5,9 +5,12 @@ import AppRoutes from './router.jsx';
 import EngravingSync from './components/engraving/EngravingSync';
 import Header, { StorefrontNotice } from './components/Header.jsx';
 import Footer from './components/Footer.jsx';
+import NewsletterModal from './components/modals/NewsletterModal.jsx';
+import WelcomeAccountModal from './components/modals/WelcomeAccountModal.jsx';
+import { writeStoredValue } from './services/consentStorage.js';
 import AuthModal from './components/AuthModal.jsx';
 import { useLocation, useNavigationType } from 'react-router-dom';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from './hooks/useAuth.js';
 import OrganizationJsonLd from './components/seo/OrganizationJsonLd.jsx';
 import WebSiteJsonLd from './components/seo/WebSiteJsonLd.jsx';
@@ -18,6 +21,12 @@ const BackgroundImageStatus = lazy(() => import('./pages/Admin/components/Backgr
 export default function App({ routePages }) {
   const { user, staffReady } = useAuth();
   const { pathname, state } = useLocation();
+  const [welcomeEmail, setWelcomeEmail] = useState(null);
+  const showNewsletter = !['/checkout', '/product-alert-confirm', '/newsletter-confirm', '/verify-email', '/reset-password', '/unsubscribe', '/logout'].includes(pathname);
+  function openWelcomeAccount(email) {
+    writeStoredValue('dajashop_newsletter_seen', 'true', 'preferences');
+    setWelcomeEmail(email.trim());
+  }
   const previousPath = useRef(pathname);
   const navType = useNavigationType();
   const pageData = usePageData()?.data;
@@ -70,7 +79,9 @@ export default function App({ routePages }) {
         <AuthModal />
         {pageStatus ? <PageStatus status={pageStatus} /> : <AppRoutes routePages={routePages} />}
       </main>
-      {pathname === '/checkout' ? <CheckoutFooter /> : <Footer />}
+      {pathname === '/checkout' ? <CheckoutFooter /> : <Footer accountEmail={user?.email} onSignup={openWelcomeAccount} />}
+      {showNewsletter && welcomeEmail === null && <NewsletterModal onSignup={openWelcomeAccount} />}
+      {welcomeEmail !== null && <WelcomeAccountModal user={user} initialEmail={welcomeEmail} onClose={() => setWelcomeEmail(null)} />}
       <PageScrollbar />
     </div>
   );

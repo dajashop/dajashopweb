@@ -1,4 +1,5 @@
 {
+  "U sledećem koraku potvrđujete prijavu za DajaShop nalog i email novosti.": "In the next step, you confirm signup for a DajaShop account and email updates.",
   "Zapis daja_welcome_request u localStorage povezuje zahtev za kupon sa potvrdom na istom uređaju. Važi do 24 sata i briše se po potvrdi. Pravo na popust proverava se na prijavljenom nalogu.": "The daja_welcome_request localStorage entry links a coupon request to confirmation on the same device. It is valid for up to 24 hours and removed on confirmation. Discount eligibility is checked on the signed-in account.",
   "Povezuje zahtev za kupon sa potvrdom emaila na istom uređaju.": "Links a coupon request to email confirmation on the same device.",
   "Preuzmi 10% popusta": "Get 10% off",
