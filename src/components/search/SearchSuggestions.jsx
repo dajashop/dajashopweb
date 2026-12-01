@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { searchResultsHref } from '../../utils/searchContext.js';
+import { currentCatalogPrice } from '../../services/catalogResourceCache.js';
 import { searchProductHref } from '../../utils/searchProductHref.js';
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
@@ -9,7 +11,8 @@ import { ArrowUpRight, ArrowRight, History, PackageSearch, RefreshCw, Search, Wa
 export function SearchProductRow({ product, ...props }) {
   const { t: translateText, money, localizePath } = useStorefront();
 
-  const price = money(product.salePrice ?? product.price);
+  const current = currentCatalogPrice(product);
+  const price = money(current.salePrice ?? current.price);
   return <a href={localizePath(searchProductHref(product))} className="live-search__product" title={translateText(product.inStock ? undefined : 'Nema na stanju')}
     aria-label={translateText(`${product.brand || ''} ${product.name}, ${price}${product.inStock ? '' : ', nema na stanju'}`)} {...props}>
     <span className="live-search__thumbnail">{product.thumbnailUrl || product.image
@@ -27,6 +30,17 @@ const categories = [
 
 const queryCollator = new Intl.Collator('sr-Latn', { usage: 'search', sensitivity: 'base' });
 
+function SuggestionContext({ context }) {
+  const { t } = useStorefront();
+  const parts = [];
+  if (context?.department && departmentNames[context.department]) {
+    parts.push(t('U odeljenju {department}', { department: t(departmentNames[context.department]) }));
+  }
+  if (context?.brand) parts.push(t('Brend {brand}', { brand: context.brand }));
+  if (context?.collection) parts.push(t('Kolekcija {collection}', { collection: context.collection }));
+  return <small className="search-query-list__context">{parts.length ? parts.join(' · ') : t('U celom katalogu')}</small>;
+}
+
 function SuggestedPhrase({ phrase, query }) {
   const typed = query.trim();
   for (let i = 0; i <= phrase.length - typed.length; i++) {
@@ -40,12 +54,35 @@ function SuggestedPhrase({ phrase, query }) {
 
 export default function SearchSuggestions({ preferDepartment, previewPhrases = [], data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
   const { t: translateText, localizePath } = useStorefront();
+  const matchesRef = useRef(null);
+  const [columns, setColumns] = useState(2);
+  useLayoutEffect(() => {
+    const section = matchesRef.current;
+    const measure = () => {
+      if (!section.clientWidth) return;
+      const style = getComputedStyle(section);
+      const minimum = parseFloat(style.getPropertyValue('--search-card-min'));
+      const gap = parseFloat(style.getPropertyValue('--search-card-gap'));
+      setColumns(Math.max(1, Math.min(6, Math.floor((section.clientWidth + gap) / (minimum + gap)))));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => { onActive(-1); }, [columns, onActive]);
 
   const hasQuery = query.trim().length >= 2;
   const groups = data?.groups || {};
   const order = data?.intent === 'collections' ? ['collections', 'brands', 'attributes'] : ['brands', 'collections', 'attributes'];
   const noResults = hasQuery && !loading && !error && !data?.needsAssistance && data?.total === 0;
   const suggestedProducts = noResults ? (recommendations?.length ? recommendations : data?.recommendations || []) : [];
+  const products = (noResults ? suggestedProducts : data?.items || []).slice(0, columns);
+  const similar = (data?.similar || []).slice(0, columns - products.length);
   let index = 0;
   const option = (onClick, disabled = loading) => {
     const position = index++;
@@ -74,13 +111,15 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
         {...option(() => forgetSearch(q))}><X size={15} aria-hidden="true" /></button>
     </div>)}
   </section>;
-  const phrases = loading ? previewPhrases : data?.querySuggestions;
+  const phrases = loading ? previewPhrases : (data?.querySuggestions || []).map(label =>
+    data.querySuggestionContexts?.find(context => context.label === label) || { label });
   const suggestedQueries = hasQuery && !error && phrases?.length > 0 &&
     <section className="search-query-list">
       <h3>{translateText('Predlozi pretrage')}</h3>
-      {phrases.map(phrase => <div className="search-query-list__row" key={phrase}>
-        <a {...searchLink(phrase, false)}><Search size={16} aria-hidden="true" />
-          <span><SuggestedPhrase phrase={phrase} query={query} /></span>
+      {phrases.map(phrase => <div className="search-query-list__row" key={phrase.label}>
+        <a {...searchLink(phrase.label, false)}><Search size={16} aria-hidden="true" />
+          <span><SuggestedPhrase phrase={phrase.label} query={query} /></span>
+          <SuggestionContext context={phrase} />
         </a>
       </div>)}
     </section>;
@@ -96,9 +135,9 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
       {categories.map((item) => <a key={item.href} href={localizePath(item.href)} className="live-search__category" {...link(item.href)}>{translateText(item.label)}<ArrowUpRight size={12} aria-hidden="true" /></a>)}
     </div></section>
   </aside>;
-  const renderRight = () => <section className={`live-search__matches ${loading && data?.items?.length ? 'is-updating' : ''}`} aria-label={translateText("Artikli")}>
+  const renderRight = () => <section ref={matchesRef} style={{ '--search-columns': columns }} className={`live-search__matches ${loading && data?.items?.length ? 'is-updating' : ''}`} aria-label={translateText("Artikli")}>
     {translateText(!hasQuery ? <div className="live-search__start"><span><Search size={28} aria-hidden="true" /></span><h2>{translateText("Pronađite baš ono što tražite.")}</h2><p>{translateText("Počnite da kucate model, brend ili osobine proizvoda.")}</p><small>{translateText("Na primer: ORIENT, ženski automatik ili srebrna narukvica.")}</small></div>
-      : (loading || data?.needsAssistance) && !data?.items?.length ? <><div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText(" Tražimo najbolje rezultate…")}</div><div className="live-search__product-grid" aria-hidden="true">{translateText(Array.from({ length: 6 }, (_, i) => <div className="live-search__skeleton" key={i}><span /><i /><i /></div>))}</div></>
+      : (loading || data?.needsAssistance) && !data?.items?.length ? <><div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText(" Tražimo najbolje rezultate…")}</div><div className="live-search__product-grid" aria-hidden="true">{translateText(Array.from({ length: columns }, (_, i) => <div className="live-search__skeleton" key={i}><span /><i /><i /></div>))}</div></>
         : error ? null : <>
           {loading && <div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText("Osvežavamo rezultate…")}</div>}
           {data?.appliedCorrection && <div className="live-search__feedback" role="status">{translateText("Prikazujemo rezultate za „")}{translateText(data.appliedCorrection.label || data.appliedCorrection.query)}“. <button type="button" className="live-search__correction" {...option(()=>onLiteral?.())}>{translateText("Traži originalni unos")}</button></div>}
@@ -113,11 +152,11 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
             </div>}
             {data.corrections?.length > 0 && <div className="live-search__corrections"><span>{translateText("Da li ste mislili…?")}</span>{data.corrections.map((item) => <button type="button" key={item.query} className="live-search__correction" {...option(() => onCorrect(item.query))}>{translateText(item.label)}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>}
           </div>}
-          {(data?.items?.length > 0 || suggestedProducts.length > 0) && <>
+          {products.length > 0 && <>
             <h3>{translateText(noResults ? 'Možda će vam se svideti' : 'Proizvodi')}</h3>
-            <div className="live-search__product-grid">{(noResults ? suggestedProducts : data.items).map((product) => <SearchProductRow key={product.id} product={product} {...link(searchProductHref(product))} />)}</div>
+            <div className="live-search__product-grid">{products.map((product) => <SearchProductRow key={product.id} product={product} {...link(searchProductHref(product))} />)}</div>
           </>}
-          {data?.similar?.length > 0 && <><h3>{translateText("Slični rezultati")}</h3><div className="live-search__product-grid">{data.similar.map(({product,reason})=><div key={product.id}><SearchProductRow product={product} {...link(searchProductHref(product))}/><small className="live-search__difference">{translateText(reason)}</small></div>)}</div></>}
+          {similar.length > 0 && <><h3>{translateText("Slični rezultati")}</h3><div className="live-search__product-grid">{similar.map(({product,reason})=><div key={product.id}><SearchProductRow product={product} {...link(searchProductHref(product))}/><small className="live-search__difference">{translateText(reason)}</small></div>)}</div></>}
         </>)}
   </section>;
   let left; let right;

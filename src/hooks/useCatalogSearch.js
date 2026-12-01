@@ -14,6 +14,7 @@ const PAGE_RETAIN_MS = 5 * 60_000;
 const requests = new Map();
 const invalidationListeners = new Set();
 let generation = 0;
+let accessGeneration = 0;
 let phraseCatalog = null;
 function invalidate() {
   generation += 1;
@@ -22,7 +23,7 @@ function invalidate() {
   pagesCache.clear();
   invalidationListeners.forEach(notify => notify());
 }
-onStaffAccessTokenChange(invalidate);
+onStaffAccessTokenChange(() => { accessGeneration++; invalidate(); });
 if (typeof window !== 'undefined') window.addEventListener(catalogInvalidationEvent, invalidate);
 
 function cached(cache, key, fresh = false) {
@@ -116,7 +117,12 @@ function usePhrasePreview(enabled, query, attempt, preferred, language) {
     phrase.key !== prefix && (' ' + phrase.key).includes(' ' + prefix));
   matches.sort((a, b) => Number(b.department === preferred) - Number(a.department === preferred) ||
     Number(b.key.startsWith(prefix)) - Number(a.key.startsWith(prefix)));
-  return [...new Set(matches.map(({ label }) => label))].slice(0, 3);
+  const phrases = [];
+  for (const phrase of matches) {
+    if (!phrases.some(item => item.label === phrase.label)) phrases.push(phrase);
+    if (phrases.length === 3) break;
+  }
+  return phrases;
 }
 
 export default function useCatalogSearch({ q = '', mode = 'suggestions', department, preferDepartment, sort = 'relevance', cursor, page, ranges, facets = '', stock = false, min, max, immediate = false, enabled = true, literal = false }) {
@@ -126,9 +132,6 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
   const [state, setState] = useState({ data: null, loading: false, error: null });
   const [attempt, setAttempt] = useState(0);
   const effectiveQuery = q.trim().slice(0, 120);
-  const previewPhrases = usePhrasePreview(enabled && mode === 'suggestions' && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt, preferDepartment || 'satovi', language);
-  const active = enabled && effectiveQuery.length >= 2;
-  const watchCatalog = active || (enabled && mode === 'suggestions');
   const suggestions = mode === 'suggestions';
   const cache = suggestions ? suggestionsCache : pagesCache;
   const params = useMemo(() => ({
@@ -136,6 +139,17 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     facets: facets || undefined, stock: stock ? 'yes' : undefined, min, max, literal: literal ? 'yes' : 'no',
   }), [effectiveQuery, mode, language, suggestions, department, preferDepartment, sort, cursor, page, ranges, facets, stock, min, max, literal]);
   const key = requestKey(params, staffScope);
+  // Let an opened query finish and keep its result when the field loses focus.
+  const [openedKey, setOpenedKey] = useState(null);
+  useEffect(() => {
+    if (!suggestions) return;
+    if (enabled) setOpenedKey(key);
+    else setOpenedKey(previous => previous === key ? previous : null);
+  }, [suggestions, enabled, key]);
+  const active = effectiveQuery.length >= 2 && (enabled || (suggestions && openedKey === key));
+  const watchCatalog = active && !suggestions;
+  const previewPhrases = usePhrasePreview((enabled || active) && suggestions && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt, preferDepartment || 'satovi', language);
+  const visibilityRevision = suggestions && staffScope ? accessGeneration : 0;
   const assistKey = key + ':assist';
   const retry = useCallback(() => {
     cache.delete(key);
@@ -159,13 +173,13 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
   useEffect(() => {
     if (!active) { setState({ data: null, loading: false, error: null }); return undefined; }
     const stored = cached(cache, assistKey, true) || cached(cache, key, true);
-    const revision = generation;
+    const revision = suggestions ? visibilityRevision : generation;
     const queryState = { key, revision };
     let cancelled = false;
     let request;
     let timer;
     const started = performance.now();
-    const live = () => !cancelled && revision === generation;
+    const live = () => !cancelled && (suggestions ? !staffScope || revision === accessGeneration : revision === generation);
 
     function publish(data) {
       if (!live()) return;
@@ -199,7 +213,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
       else void fetchPhase(suggestions ? 'instant' : undefined);
     }
     return () => { cancelled = true; window.clearTimeout(timer); request?.release(); request = undefined; };
-  }, [active, key, assistKey, cache, suggestions, params, immediate, staffScope, attempt]);
+  }, [active, key, assistKey, cache, suggestions, params, immediate, staffScope, attempt, visibilityRevision]);
   useEffect(() => {
     if (!watchCatalog) return undefined;
     const notify = () => setAttempt(value => value + 1);
@@ -220,7 +234,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     return subscribePublicCatalogRealtime(event => onPublicChange(event));
   }, [watchCatalog, hasDecision, staffScope]);
 
-  const current = active && state.key === key && state.revision === generation;
+  const current = active && state.key === key && state.revision === (suggestions ? visibilityRevision : generation);
   const stored = active && (cached(cache, assistKey) || cached(cache, key));
   const pageEntry = !suggestions && active ? cache.get(key) : null;
   useEffect(() => {
@@ -234,7 +248,8 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     }, Math.max(0, Math.ceil(refreshAt - now) + 1));
     return () => window.clearTimeout(timer);
   }, [key, pageEntry]);
-  return { previewPhrases, data: stored || (current ? state.data : null), preparePage,
+  const data = (suggestions && current && state.data) || stored || (current ? state.data : null);
+  return { previewPhrases, data, preparePage,
     loading: active && !stored && (!current || state.loading), error: current && !stored ? state.error : null, retry };
 }
 

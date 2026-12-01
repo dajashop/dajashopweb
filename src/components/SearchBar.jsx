@@ -29,8 +29,8 @@ export default function SearchBar() {
   const { data, loading, error, retry, previewPhrases } = useCatalogSearch({ q, preferDepartment, enabled: open, literal, immediate: pasted });
   const staffScope = useStaffCatalogScope();
   const startDisplayTiming = useSearchDisplayTiming({ panel, query: q, open, data, loading, previewPhrases, staff: staffScope });
-  const recent = useRecentSearches(open && !staffScope);
   const hasValue = q.trim().length > 0;
+  const recent = useRecentSearches(open && !hasValue && !staffScope);
   const close = useCallback(() => { setOpen(false); setActive(-1); }, []);
 
   function show() {
@@ -194,7 +194,7 @@ export default function SearchBar() {
         <span className="s2__mobile-compact-label s2__mobile-placeholder">{translateText('Pretraži')}</span>
       </span>
     </span>
-    {translateText(open && createPortal(<div ref={panel} id={`${id}-panel`} style={position} className={`live-search ${mobile ? 'live-search--mobile' : 'live-search--desktop'}`} data-lenis-prevent
+    {(open || (hasValue && (data || loading || error))) && createPortal(<div ref={panel} hidden={!open} id={`${id}-panel`} style={position} className={`live-search ${mobile ? 'live-search--mobile' : 'live-search--desktop'}`} data-lenis-prevent
       role={mobile ? 'dialog' : undefined} aria-modal={mobile ? 'true' : undefined} aria-label={translateText("Pretraga kataloga")} onKeyDown={mobile ? onKeyDown : undefined}>
       <div className="live-search__viewport">
       {mobile && <div className="live-search__mobile-header">
@@ -204,6 +204,6 @@ export default function SearchBar() {
       </div>}
       <div className="live-search__scroll" data-lenis-prevent id={`${id}-list`} role="listbox" aria-label={translateText("Predlozi pretrage")} aria-busy={loading}>{translateText(content)}</div>
       </div>
-    </div>, document.body))}
+    </div>, document.body)}
   </>;
 }

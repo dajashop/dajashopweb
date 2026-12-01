@@ -2924,5 +2924,9 @@
   "dajashop_recent_searches_v1 u localStorage čuva tekst i vreme izbora najviše pet potvrđenih upita. Svaka stavka važi 30 dana od poslednjeg izbora. U pretrazi možete ukloniti pojedinačan upit ili izabrati „Obriši sve“. Povlačenje dozvole briše listu. Istekle stavke se više ne prikazuju, a brišu se pri narednom pristupu. Istorijom posećenih stranica upravljate zasebno u pregledaču.": "dajashop_recent_searches_v1 in localStorage stores the text and selection time of up to five confirmed searches. Each entry expires 30 days after its last selection. Remove an entry or choose “Clear all” in search. Withdrawing permission deletes the list. Expired entries are hidden and removed on the next access. Your browser manages its own browsing history separately.",
   "Pamti do pet potvrđenih pretraga samo na ovom uređaju. Stavke možete obrisati u pretrazi.": "Remembers up to five confirmed searches on this device. Delete entries in search.",
   "30 dana od poslednjeg izbora stavke": "30 days from the last selection of each entry",
+  "U odeljenju {department}": "In {department}",
+  "Brend {brand}": "Brand {brand}",
+  "Kolekcija {collection}": "Collection {collection}",
+  "U celom katalogu": "Across the catalogue",
   "Lokalne pretrage možete obrisati u polju za pretragu.": "You can delete recent searches in the search field."
 }
