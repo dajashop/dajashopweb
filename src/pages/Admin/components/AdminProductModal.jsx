@@ -2267,7 +2267,7 @@ export default function AdminProductModal({
                 </div>}
                 {[
                   ...(isEyewearDepartment ? [['milano', 'Milano Group', 'https://milanogroup.eu/shop/...']] : []),
-                  ...(isWatchDepartment ? [['timezone', 'Timezone', 'https://timezone-bg.com/product/...'], ['qandq', 'Stilius', 'https://www.qandq-casio.com/product.php?id=19894']] : []),
+                  ...(isWatchDepartment ? [['timezone', 'Timezone', 'https://timezone-bg.com/product/...'], ['qandq', 'Stilius', 'https://stiliusltd.com/product.php?id=19894']] : []),
                 ].map(([provider, label, placeholder]) => {
                   const result = supplierPreviews[provider];
                   return <div key={provider} className="order-8 md:col-span-2">
