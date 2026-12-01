@@ -25,8 +25,9 @@ export function cachedResource(key, fresh = false) {
 export function rememberResource(key, value, persist = true) {
   if (typeof window === 'undefined' || value == null || value.redirectTo) return;
   const meta = value._catalogCache;
-  const items = Array.isArray(value) ? value : Array.isArray(value.items) ? value.items : [value];
-  const saleExpiry = Math.min(...items.map(item => Date.parse(item?.saleValidUntil)).filter(Number.isFinite));
+  const items = Array.isArray(value) ? value : Array.isArray(value.items) ? value.items : [value, ...(value.variantGroup?.items || [])];
+  const saleExpiry = Math.min(...items.map(item => Date.parse(item?.saleValidUntil)).filter(Number.isFinite),
+    ...items.map(item => Date.parse(item?.nextSaleStartsAt)).filter(time => time > Date.now()));
   const now = Date.now();
   const confirmed = Number.isFinite(meta?.generatedAt) && Number.isFinite(meta?.freshUntil) && Number.isFinite(meta?.staleUntil);
   const freshUntil = confirmed ? Math.min(meta.freshUntil, saleExpiry) : Math.min(now + TTL, saleExpiry);
@@ -52,12 +53,12 @@ export function rememberResource(key, value, persist = true) {
 export function catalogAffected(key, value, detail = {}) {
   if (detail.scope === 'staff') return key.startsWith('admin:') || key.startsWith('product:staff:');
   if (detail.scope === 'filters') return key.startsWith('listing:') || key.startsWith('admin:');
-  if (detail.scope === 'variants') return key.startsWith('variants:') || key.startsWith('listing:');
+  if (detail.scope === 'variants') return key.startsWith('product:') || key.startsWith('variants:') || key.startsWith('listing:');
   const slugs = [detail.slug, detail.previousSlug].filter(Boolean);
   const ids = [detail.id, detail.productId].filter(Boolean);
   const matches = product => slugs.includes(product?.slug) || ids.includes(product?.id) || ids.includes(product?.productId);
   if (key.startsWith('product:')) {
-    if (slugs.some(slug => key.endsWith(':' + slug)) || matches(value)) return true;
+    if (slugs.some(slug => key.endsWith(':' + slug)) || matches(value) || value?.variantGroup?.items?.some(matches)) return true;
     return !value && ids.length > 0 || (!slugs.length && !ids.length);
   }
   if (key.startsWith('variants:') || key.startsWith('related:')) {

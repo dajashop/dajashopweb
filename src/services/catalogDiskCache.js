@@ -102,7 +102,10 @@ export async function writeCatalogDisk(key, entry, isCurrent) {
       if (existingEntry?.generatedAt > entry.value._catalogCache.generatedAt) return;
       const item = entry.value;
       const summary = { key, kind, bytes: record.bytes, touchedAt: record.touchedAt, retainUntil: entry.retainUntil,
-        generatedAt: item._catalogCache.generatedAt, product: kind === 'product' ? { id: item.id, productId: item.productId, slug: item.slug } : null };
+        generatedAt: item._catalogCache.generatedAt, product: kind === 'product' ? {
+          id: item.id, productId: item.productId, slug: item.slug,
+          variantGroup: { items: (item.variantGroup?.items || []).map(({ id, slug }) => ({ id, slug })) },
+        } : null };
       store.put(record);
       index.put(summary);
       const candidates = [summary, ...list.result.filter(item => item.key !== key)].sort((a, b) => b.touchedAt - a.touchedAt);

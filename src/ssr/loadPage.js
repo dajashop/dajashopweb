@@ -25,7 +25,7 @@ export const isProductPath = path => /^\/product\/[^/]+\/?$/.test(path);
 export const catalogDepartment = path => CATALOG_DEPARTMENTS[path] || (isBrandPath(path) || catalogLanding(path) ? 'satovi' : null);
 
 export function publicCacheSeconds(data, maximum = 60) {
-  const sales = [data.product, ...(data.catalog || []), ...(data.catalogPage?.items || []), ...(data.homeProducts?.items || []), ...(data.engravingProducts?.items || []), ...(data.relatedVariants || []), ...(data.relatedProducts || []), ...(data.collectionPreviews?.groups || []).flatMap(group=>group.items || [])].filter(item => item?.saleValidUntil);
+  const sales = [data.product, ...(data.catalog || []), ...(data.catalogPage?.items || []), ...(data.homeProducts?.items || []), ...(data.engravingProducts?.items || []), ...(data.product?.variantGroup?.items || data.relatedVariants || []), ...(data.relatedProducts || []), ...(data.collectionPreviews?.groups || []).flatMap(group=>group.items || [])].filter(item => item?.saleValidUntil);
   return sales.reduce((seconds, item) => Math.min(seconds,
     Math.max(0, Math.floor((new Date(item.saleValidUntil).getTime() - Date.now()) / 1000) || 0)), maximum);
 }
@@ -117,10 +117,9 @@ export async function loadPage(url, apiBase, readProduct, readCatalog, readPubli
   const homeListing = path === '/'
     ? withinBudget(listingLoader('home').catch(() => null), HOME_DATA_BUDGET)
     : null;
-  const [product, listing, variants, collectionPreviews, homeHero] = await Promise.all([
+  const [product, listing, collectionPreviews, homeHero] = await Promise.all([
     isProductPath(path) ? (readProduct && !variant ? readProduct(productLoader) : productLoader()) : null,
     requestKey ? listingLoader(requestKey) : engravingRequest ? listingLoader(engravingRequest) : homeListing,
-    isProductPath(path) ? api(`/public/catalog/products/${encodeURIComponent(decodeURIComponent(path.split('/')[2]))}/variants`, true, 250) : null,
     path === '/kolekcije-satova' || path.startsWith('/magazin/brendovi/') ? api('/public/catalog/collections', true) : null,
     path === '/' ? api('/public/catalog/hero-slides', true, HOME_DATA_BUDGET) : null,
   ]);
@@ -142,10 +141,5 @@ export async function loadPage(url, apiBase, readProduct, readCatalog, readPubli
     data.homeProducts = Array.isArray(listing?.items) ? { ...listing, requestKey: 'home' } : null;
     data.homeHero = Array.isArray(homeHero?.slides) ? homeHero : null;
   }
-  data.relatedVariants = variants?.items || [];
-  data.variantGroupId = variants?.groupId || null;
-  data.variantGroupCache = variants?._catalogCache || null;
-  // Empty successful results are seeds too; failed optional requests can retry in the browser.
-  data.relatedVariantsLoaded = Array.isArray(variants?.items);
   return data;
 }

@@ -5,7 +5,8 @@ import { useConsent } from '../context/ConsentContext.jsx';
 import { usePageData } from '../ssr/PageData.jsx';
 
 export default function useProductVariantGroup(slug, product) {
-  const enabled = Boolean(product?.id);
+  const embedded = product?.slug === slug ? product?.variantGroup : null;
+  const enabled = Boolean(product?.id && !embedded);
   const { hasDecision } = useConsent();
   const page = usePageData();
   const hasSeed = page?.hydrating && page?.data?.product?.slug === slug && page.data.relatedVariantsLoaded;
@@ -58,6 +59,7 @@ export default function useProductVariantGroup(slug, product) {
     if (!hasDecision) return undefined;
     return subscribePublicCatalogRealtime(() => {});
   }, [hasDecision]);
+  if (embedded) return embedded;
   if (result.slug === slug) return result;
   // Keep the last server-resolved group visible during a switch. The request
   // above still resolves this slug independently, including manual changes.

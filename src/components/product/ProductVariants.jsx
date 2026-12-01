@@ -27,7 +27,7 @@ export default function ProductVariants({ product, relatedVariants, onSelect, pe
     <div className="product__variants" aria-busy={Boolean(pendingSlug)}>
       <h2 className="variants-title"><Layers size={16} /><span>{translateText(packs ? 'Izaberite pakovanje' : 'Dostupne varijante')}</span></h2>
       <div className={`variants-grid${packs ? ' battery-pack-options' : ''}`}>
-        {members.map(variant => (
+        {members.map((variant, index) => (
           <Link key={variant.id} to={`/product/${variant.slug}`} replace prefetchImage
             className={`variant-card${variant.id === product.id ? ' active' : ''}${pendingSlug === variant.slug ? ' is-loading' : ''}`}
             title={translateText(variant.name)} aria-current={variant.id === product.id ? 'page' : undefined}
@@ -37,7 +37,7 @@ export default function ProductVariants({ product, relatedVariants, onSelect, pe
               if (variant.id !== product.id) onSelect(variant);
             }}>
             <ProgressiveImage src={variant.thumbnailUrl || variant.images?.[0]?.thumb || variant.images?.[0]?.url || variant.image}
-              alt={translateText(variant.name)} className="variant-img" loading="lazy" decoding="async" />
+              alt={translateText(variant.name)} className="variant-img" loading={index < 4 ? 'eager' : 'lazy'} decoding="async" />
             {packs && batteryPackaging(variant) && <span className="battery-pack-option-copy">
               <strong>{translateText(batteryPackaging(variant).box ? 'Cela kutija — {count} komada' : '{count} komada', { count: batteryPackaging(variant).quantity })}</strong>
               {variant.attributes?.hemijski_sastav_baterije === 'Ni-MH' && <span>

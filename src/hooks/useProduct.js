@@ -46,7 +46,8 @@ export default function useProduct(slug, variant) {
         return;
       }
       const now = Date.now();
-      const boundaries = [data?.saleValidUntil, data?.nextSaleStartsAt].map(Date.parse).filter(time => time > now);
+      const boundaries = [data, ...(data?.variantGroup?.items || [])]
+        .flatMap(item => [item?.saleValidUntil, item?.nextSaleStartsAt]).map(Date.parse).filter(time => time > now);
       if (boundaries.length) {
         timer = setTimeout(() => {
           if (document.visibilityState === 'visible') void load(true);
@@ -84,9 +85,12 @@ export default function useProduct(slug, variant) {
       if (!catalogAffected(resourceKey, known, event.detail)) return;
       // A known change supersedes the older offline copy, including a deletion.
       const hadStale = staleCatalog(known);
+      const currentId = known?.id;
       known = null;
       clearTimeout(timer);
-      if (hadStale || event.detail?.type === 'delete' || event.detail?.type === 'deleteBySlug') {
+      const deleted = event.detail?.type === 'delete' || event.detail?.type === 'deleteBySlug';
+      const deletedCurrent = deleted && (event.detail.slug === slug || (currentId && [event.detail.id, event.detail.productId].includes(currentId)));
+      if (hadStale || deletedCurrent) {
         setResult({ slug, resourceKey, product: null, loading: true, error: null });
       }
       void load(true);

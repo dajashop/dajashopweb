@@ -213,6 +213,9 @@ export function normalizeProduct(product) {
   const inStock = Boolean(product.availability?.inStock ?? product.inStock ?? product.in_stock ?? availableQuantity > 0);
   return {
     ...product,
+    ...(Array.isArray(product.variantGroup?.items) ? {
+      variantGroup: { ...product.variantGroup, items: product.variantGroup.items.map(normalizeProduct) },
+    } : {}),
     id: product.id || product.productId || product.product_id,
     productId: product.productId || product.product_id || product.id,
     variantId: product.variantId || product.variant_id || firstVariant?.id,
