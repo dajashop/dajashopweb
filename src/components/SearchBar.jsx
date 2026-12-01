@@ -133,7 +133,8 @@ export default function SearchBar() {
         return;
       }
       const bounds = anchor.current.getBoundingClientRect(); const width = Math.min(1080, window.innerWidth - 24);
-      setPosition({ top: bounds.bottom + 10, left: Math.max(12, Math.min(bounds.left, window.innerWidth - width - 12)), width, maxHeight: Math.max(120, window.innerHeight - bounds.bottom - 24) });
+      const maxHeight = Math.max(120, window.innerHeight - bounds.bottom - 24);
+      setPosition({ top: bounds.bottom + 10, left: Math.max(12, Math.min(bounds.left, window.innerWidth - width - 12)), width, maxHeight, '--search-panel-height': maxHeight + 'px' });
     }
     update();
     const observer = !mobile && typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;

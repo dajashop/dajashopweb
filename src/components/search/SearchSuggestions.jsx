@@ -62,7 +62,7 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
       const style = getComputedStyle(section);
       const minimum = parseFloat(style.getPropertyValue('--search-card-min'));
       const gap = parseFloat(style.getPropertyValue('--search-card-gap'));
-      setColumns(Math.max(1, Math.min(6, Math.floor((section.clientWidth + gap) / (minimum + gap)))));
+      setColumns(Math.max(1, Math.min(3, Math.floor((section.clientWidth + gap) / (minimum + gap)))));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') {
@@ -80,8 +80,9 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
   const order = data?.intent === 'collections' ? ['collections', 'brands', 'attributes'] : ['brands', 'collections', 'attributes'];
   const noResults = hasQuery && !loading && !error && !data?.needsAssistance && data?.total === 0;
   const suggestedProducts = noResults ? (recommendations?.length ? recommendations : data?.recommendations || []) : [];
-  const products = (noResults ? suggestedProducts : data?.items || []).slice(0, columns);
-  const similar = (data?.similar || []).slice(0, columns - products.length);
+  const previewCount = columns * 2;
+  const products = (noResults ? suggestedProducts : data?.items || []).slice(0, previewCount);
+  const similar = (data?.similar || []).slice(0, previewCount - products.length);
   let index = 0;
   const option = (onClick, disabled = loading) => {
     const position = index++;
@@ -112,6 +113,7 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
         <a {...searchLink(phrase.label, false)}><Search size={16} aria-hidden="true" />
           <span><SuggestedPhrase phrase={phrase.label} query={query} /></span>
           <SuggestionContext context={phrase} />
+          <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       </div>)}
     </section>;
@@ -129,11 +131,10 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
   </aside>;
   const renderRight = () => <section ref={matchesRef} style={{ '--search-columns': columns }} className={`live-search__matches ${loading && data?.items?.length ? 'is-updating' : ''}`} aria-label={translateText("Artikli")}>
     {translateText(!hasQuery ? <div className="live-search__start"><span><Search size={28} aria-hidden="true" /></span><h2>{translateText("Pronađite baš ono što tražite.")}</h2><p>{translateText("Počnite da kucate model, brend ili osobine proizvoda.")}</p><small>{translateText("Na primer: ORIENT, ženski automatik ili srebrna narukvica.")}</small></div>
-      : (loading || data?.needsAssistance) && !data?.items?.length ? <><div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText(" Tražimo najbolje rezultate…")}</div><div className="live-search__product-grid" aria-hidden="true">{translateText(Array.from({ length: columns }, (_, i) => <div className="live-search__skeleton" key={i}><span /><i /><i /></div>))}</div></>
+      : (loading || data?.needsAssistance) && !data?.items?.length ? <><div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText(" Tražimo najbolje rezultate…")}</div><div className="live-search__product-grid" aria-hidden="true">{translateText(Array.from({ length: previewCount }, (_, i) => <div className="live-search__skeleton" key={i}><span /><i /><i /></div>))}</div></>
         : error ? null : <>
           {loading && <div className="live-search__loading" role="status"><Search size={15} aria-hidden="true" />{translateText("Osvežavamo rezultate…")}</div>}
           {data?.appliedCorrection && <div className="live-search__feedback" role="status">{translateText("Prikazujemo rezultate za „")}{translateText(data.appliedCorrection.label || data.appliedCorrection.query)}“. <button type="button" className="live-search__correction" {...option(()=>onLiteral?.())}>{translateText("Traži originalni unos")}</button></div>}
-          {data?.conditions?.length > 0 && <div className="live-search__conditions" aria-label={translateText("Prepoznati uslovi")}>{data.conditions.map(condition=><button type="button" key={condition.id} {...option(()=>onCorrect(condition.query))} aria-label={translateText(`Ukloni uslov: ${condition.label}`)}>{translateText(condition.label)}<X size={12}/></button>)}</div>}
           {noResults && <div className="live-search__feedback" role="status" aria-live="polite">
             <div className="live-search__empty"><PackageSearch size={22} aria-hidden="true" /><span>{translateText(data.message || 'Nema rezultata za ovu pretragu.')}</span></div>
             {data.relaxations?.length > 0 && <div className="live-search__corrections">
