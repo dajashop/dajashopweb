@@ -4,7 +4,6 @@ import { currentCatalogPrice } from '../../services/catalogResourceCache.js';
 import { searchProductHref } from '../../utils/searchProductHref.js';
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import { forgetSearch } from '../../services/recentSearches.js';
 import { ArrowUpRight, ArrowRight, History, PackageSearch, RefreshCw, Search, Watch, X } from 'lucide-react';
 
 
@@ -52,7 +51,7 @@ function SuggestedPhrase({ phrase, query }) {
   return <strong>{phrase}</strong>;
 }
 
-export default function SearchSuggestions({ preferDepartment, previewPhrases = [], data, recent, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
+export default function SearchSuggestions({ preferDepartment, previewPhrases = [], data, recent, preferencesAllowed, onForget, onPrivacySettings, onProductSelect, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
   const { t: translateText, localizePath } = useStorefront();
   const matchesRef = useRef(null);
   const [columns, setColumns] = useState(2);
@@ -99,18 +98,11 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
     const href = searchResultsHref(phrase, false, preferDepartment);
     return { href: localizePath(href), ...link(href, () => onSearch(phrase), disabled) };
   };
-  const recentLinks = !query.trim() ? recent.map(({ q }) => searchLink(q)) : [];
-  const history = recentLinks.length > 0 && <section className="search-query-list">
-    <div className="search-query-list__heading">
-      <h3>{translateText('Nedavne pretrage')}</h3>
-      <button type="button" {...option(() => forgetSearch())}>{translateText('Obriši sve')}</button>
-    </div>
-    {recent.map(({ q }, i) => <div className="search-query-list__row" key={q}>
-      <a {...recentLinks[i]}><History size={16} aria-hidden="true" /><span>{q}</span></a>
-      <button type="button" aria-label={translateText('Ukloni pretragu {query}', { query: q })}
-        {...option(() => forgetSearch(q))}><X size={15} aria-hidden="true" /></button>
-    </div>)}
-  </section>;
+  const productLink = product => ({
+    ...link(searchProductHref(product)),
+    onClickCapture: () => { if (!loading) onProductSelect(); },
+    onAuxClick: event => { if (!loading && event.button === 1) onProductSelect(); },
+  });
   const phrases = loading ? previewPhrases : (data?.querySuggestions || []).map(label =>
     data.querySuggestionContexts?.find(context => context.label === label) || { label });
   const suggestedQueries = hasQuery && !error && phrases?.length > 0 &&
@@ -154,26 +146,43 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
           </div>}
           {products.length > 0 && <>
             <h3>{translateText(noResults ? 'Možda će vam se svideti' : 'Proizvodi')}</h3>
-            <div className="live-search__product-grid">{products.map((product) => <SearchProductRow key={product.id} product={product} {...link(searchProductHref(product))} />)}</div>
+            <div className="live-search__product-grid">{products.map((product) => <SearchProductRow key={product.id} product={product} {...productLink(product)} />)}</div>
           </>}
-          {similar.length > 0 && <><h3>{translateText("Slični rezultati")}</h3><div className="live-search__product-grid">{similar.map(({product,reason})=><div key={product.id}><SearchProductRow product={product} {...link(searchProductHref(product))}/><small className="live-search__difference">{translateText(reason)}</small></div>)}</div></>}
+          {similar.length > 0 && <><h3>{translateText("Slični rezultati")}</h3><div className="live-search__product-grid">{similar.map(({product,reason})=><div key={product.id}><SearchProductRow product={product} {...productLink(product)}/><small className="live-search__difference">{translateText(reason)}</small></div>)}</div></>}
         </>)}
   </section>;
   let left; let right;
   if (hasQuery && data?.intent === 'products') { right = renderRight(); left = renderLeft(); }
   else { left = renderLeft(); right = renderRight(); }
   const seeAllHref = searchResultsHref(query, literal, preferDepartment);
-  const allProps = hasQuery && data && !loading && !error ? link(seeAllHref, () => onSearch(query, literal)) : null;
   return <>
     <div className="live-search__body" data-lenis-prevent>
       <h2 className="sr-only">{translateText("Pretraga proizvoda i odeljenja")}</h2>
       {error && <div className="live-search__error" role="alert">{translateText("Pretraga trenutno nije dostupna.")}<button type="button" onClick={retry}><RefreshCw size={14} />{translateText(" Pokušaj ponovo")}</button></div>}
-      {history}
       {suggestedQueries}
       <div className={`live-search__layout ${hasQuery ? '' : 'is-idle'}`}>{translateText(left)}{translateText(right)}</div>
     </div>
-    {allProps && <footer className="live-search__footer">
-      {allProps && <a href={localizePath(seeAllHref)} className="live-search__all" {...allProps}>{translateText("Prikaži sve (")}{translateText(loading ? '…' : data.total)})<ArrowRight size={17} aria-hidden="true" /></a>}
-    </footer>}
+    <footer className="live-search__footer">
+      <section className="live-search__history" aria-labelledby={`${idPrefix}-history`}>
+        <div className="live-search__history-heading">
+          <History size={15} aria-hidden="true" />
+          <h3 id={`${idPrefix}-history`}>{translateText('Nedavne pretrage')}</h3>
+          {recent.length > 0 && <button type="button" {...option(() => onForget(), false)}>{translateText('Obriši sve')}</button>}
+        </div>
+        {recent.length > 0 ? <div className="live-search__history-items">
+          {recent.map(({ q }) => <div className="live-search__history-item" key={q}>
+            <a {...searchLink(q, false)} title={q}>{q}</a>
+            <button type="button" aria-label={translateText('Ukloni pretragu {query}', { query: q })}
+              {...option(() => onForget(q), false)}><X size={13} aria-hidden="true" /></button>
+          </div>)}
+        </div> : preferencesAllowed
+          ? <p>{translateText('Još nema sačuvanih pretraga.')}</p>
+          : <button className="live-search__history-settings" type="button" {...option(onPrivacySettings, false)}>
+            {translateText('Podesi lokalno pamćenje')}
+          </button>}
+      </section>
+      {hasQuery && data && !loading && !error && <a href={localizePath(seeAllHref)} className="live-search__all"
+        {...link(seeAllHref, () => onSearch(query, literal))}>{translateText("Prikaži sve (")}{translateText(data.total)})<ArrowRight size={17} aria-hidden="true" /></a>}
+    </footer>
   </>;
 }

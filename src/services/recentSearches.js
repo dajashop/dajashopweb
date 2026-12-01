@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getStaffAccessToken, onStaffAccessTokenChange } from './apiClient.js';
 import {
   isPreferenceStorageAllowed,
   readConsentRecord,
@@ -11,6 +12,16 @@ const key = 'dajashop_recent_searches_v1';
 const emptyList = [];
 const lifetime = 30 * 86400_000;
 const eventName = 'daja:recent-searches';
+// Staff queries can refer to hidden products. Keep them only in this tab's memory.
+let staffHistory;
+if (typeof window !== 'undefined') {
+  window.addEventListener('daja:consent-state', () => {
+    if (!isPreferenceStorageAllowed()) staffHistory = undefined;
+  });
+  onStaffAccessTokenChange(() => {
+    if (!getStaffAccessToken()) staffHistory = undefined;
+  });
+}
 
 // Serialize the read/modify/write sequence across tabs when the browser supports Web Locks.
 function withHistoryLock(action) {
@@ -58,22 +69,38 @@ function save(list) {
   else removeStoredValue(key);
   window.dispatchEvent(new Event(eventName));
 }
-export function rememberSearch(text) {
-  const q = text.trim().slice(0, 120);
-  if (q.length >= 2 && isPreferenceStorageAllowed()) {
-    withHistoryLock(() => {
-      save([{ q, at: Date.now() }, ...entries().filter((item) => !same(item.q, q))].slice(0, 5));
-    });
+function latestSearches(items) {
+  const list = [];
+  for (const item of items.sort((a, b) => b.at - a.at)) {
+    if (item.at + lifetime > Date.now() && !list.some(other => same(other.q, item.q))) list.push(item);
+    if (list.length === 5) break;
   }
+  return list;
 }
-export function forgetSearch(q) {
+export function rememberSearch(text, staffScope = null) {
+  const q = text.trim().slice(0, 120);
+  if (q.length < 2 || !isPreferenceStorageAllowed()) return;
+  const item = { q, at: Date.now() };
+  if (staffScope) {
+    const previous = staffHistory?.scope === staffScope ? staffHistory.list : emptyList;
+    staffHistory = { scope: staffScope, list: latestSearches([item, ...previous]) };
+    window.dispatchEvent(new Event(eventName));
+    return;
+  }
+  withHistoryLock(() => save(latestSearches([item, ...entries()])));
+}
+export function forgetSearch(q, staffScope = null) {
+  if (staffScope && staffHistory?.scope === staffScope) {
+    staffHistory.list = q === undefined ? [] : staffHistory.list.filter(item => !same(item.q, q));
+  }
   withHistoryLock(() => save(q === undefined ? [] : entries().filter((item) => !same(item.q, q))));
 }
-export function useRecentSearches(open) {
-  const [recent, setRecent] = useState([]);
+export function useRecentSearches(open, staffScope = null) {
+  const [recent, setRecent] = useState(null);
   useEffect(() => {
+    if (staffHistory?.scope !== staffScope) staffHistory = undefined;
     if (!open) {
-      setRecent(emptyList);
+      setRecent(null);
       return;
     }
     let timer;
@@ -81,14 +108,18 @@ export function useRecentSearches(open) {
     const refresh = () => {
       clearTimeout(timer);
       if (!isPreferenceStorageAllowed()) {
-        setRecent(emptyList);
+        setRecent(null);
         return;
       }
       withHistoryLock(() => {
         if (!mounted) return;
         clearTimeout(timer);
-        const list = entries();
-        setRecent(list);
+        const saved = entries();
+        const list = staffScope && staffHistory?.scope === staffScope
+          ? latestSearches([...staffHistory.list, ...saved]) : saved;
+        setRecent(previous => previous?.scope === staffScope && previous.list.length === list.length &&
+          list.every((item, i) => item.q === previous.list[i].q && item.at === previous.list[i].at)
+          ? previous : { scope: staffScope, list });
         if (list.length) {
           const expiry = Math.min(readConsentRecord()?.expiresAt ?? Infinity, ...list.map(item => item.at + lifetime));
           timer = setTimeout(refresh, Math.max(1, Math.min(expiry - Date.now(), 2147483647)));
@@ -111,6 +142,6 @@ export function useRecentSearches(open) {
       window.removeEventListener('daja:consent-state', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [open]);
-  return open && isPreferenceStorageAllowed() ? recent : emptyList;
+  }, [open, staffScope]);
+  return open && recent?.scope === staffScope && isPreferenceStorageAllowed() ? recent.list : emptyList;
 }

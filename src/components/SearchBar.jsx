@@ -6,7 +6,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import useSearchDisplayTiming from '../hooks/useSearchDisplayTiming.js';
 import { preferredSearchDepartment, searchResultsHref } from '../utils/searchContext.js';
 import useCatalogSearch from '../hooks/useCatalogSearch.js';
-import { rememberSearch, useRecentSearches } from '../services/recentSearches.js';
+import { forgetSearch, rememberSearch, useRecentSearches } from '../services/recentSearches.js';
+import { useConsent } from '../context/ConsentContext.jsx';
 import { useStaffCatalogScope } from '../hooks/useAuth.js';
 import SearchSuggestions from './search/SearchSuggestions.jsx';
 import './SearchBar.css';
@@ -28,9 +29,10 @@ export default function SearchBar() {
   const preferDepartment = preferredSearchDepartment(location);
   const { data, loading, error, retry, previewPhrases } = useCatalogSearch({ q, preferDepartment, enabled: open, literal, immediate: pasted });
   const staffScope = useStaffCatalogScope();
+  const { preferencesAllowed, openSettings } = useConsent();
   const startDisplayTiming = useSearchDisplayTiming({ panel, query: q, open, data, loading, previewPhrases, staff: staffScope });
   const hasValue = q.trim().length > 0;
-  const recent = useRecentSearches(open && !hasValue && !staffScope);
+  const recent = useRecentSearches(open, staffScope);
   const close = useCallback(() => { setOpen(false); setActive(-1); }, []);
 
   function show() {
@@ -50,7 +52,7 @@ export default function SearchBar() {
   function runSearch(value, exact = false) {
     const query = value.trim();
     if (query.length < 2) return;
-    if (!staffScope) rememberSearch(query);
+    rememberSearch(query, staffScope);
     go(searchResultsHref(query, exact, preferDepartment));
   }
   function submit() { runSearch(q, literal); }
@@ -77,8 +79,9 @@ export default function SearchBar() {
       event.preventDefault(); if (!open) show();
       const options = [...(panel.current?.querySelectorAll('[data-search-index]:not([aria-disabled="true"])') || [])].sort((a, b) => Number(a.dataset.searchIndex) - Number(b.dataset.searchIndex));
       if (!options.length) return;
-      const next = event.key === 'ArrowDown' ? (active + 1) % options.length : (active <= 0 ? options.length : active) - 1;
-      setActive(next); options[next]?.scrollIntoView({ block: 'nearest' });
+      const current = options.findIndex(item => Number(item.dataset.searchIndex) === active);
+      const next = event.key === 'ArrowDown' ? (current + 1) % options.length : (current <= 0 ? options.length : current) - 1;
+      setActive(Number(options[next].dataset.searchIndex)); options[next].scrollIntoView({ block: 'nearest' });
     }
     if (event.key === 'Enter') {
       event.preventDefault(); const selected = active >= 0 ? panel.current?.querySelector(`[data-search-index="${active}"]:not([aria-disabled="true"])`) : null;
@@ -172,7 +175,10 @@ export default function SearchBar() {
     'aria-activedescendant': active >= 0 ? `${id}-option-${active}` : undefined, 'aria-label': translateText('Pretraži modele, brendove i kolekcije') };
   const content = <SearchSuggestions preferDepartment={preferDepartment} previewPhrases={previewPhrases} data={data} loading={loading} error={error} retry={retry} query={q}
     recommendations={data?.recommendations||[]}
-    recent={recent} onSearch={runSearch} onNavigate={go} onCorrect={correct} onLiteral={()=>setLiteral(true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
+    recent={recent} preferencesAllowed={preferencesAllowed} onForget={value => forgetSearch(value, staffScope)}
+    onProductSelect={() => rememberSearch(q, staffScope)}
+    onPrivacySettings={() => { close(); openSettings(); }}
+    onSearch={runSearch} onNavigate={go} onCorrect={correct} onLiteral={()=>setLiteral(true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
   return <>
     <div ref={anchor} className={`searchNeo ${open ? 'is-focused' : ''} ${hasValue ? 'has-value' : ''}`} tabIndex={-1}>
       <Search className="s2__leading" size={18} aria-hidden="true" />

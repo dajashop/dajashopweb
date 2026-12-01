@@ -81,7 +81,7 @@ export default function SearchResults() {
     if (value) next.set(key, value); else next.delete(key);
     if (key === 'q') {
       next.delete('literal');
-      if (value && !staffScope) rememberSearch(value);
+      if (value) rememberSearch(value, staffScope);
     }
     setParams(next);
   }

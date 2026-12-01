@@ -2911,6 +2911,8 @@
   "Učitavamo spisak zapisa…": "Loading the record list…",
   "Zvezdica označava deo naziva koji se razlikuje po artiklu, nalogu ili podešavanju.": "An asterisk marks the part of a name that varies by product, account or setting.",
   "Nedavne pretrage": "Recent searches",
+  "Još nema sačuvanih pretraga.": "No saved searches yet.",
+  "Podesi lokalno pamćenje": "Manage local storage preferences",
   "Ukloni pretragu {query}": "Remove search {query}",
   "Minimalna cena": "Minimum price",
   "Maksimalna cena": "Maximum price",
