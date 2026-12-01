@@ -140,7 +140,14 @@ export default function Engraving() {
     {(error || productError?.message || catalogError?.message) && <div className="engrave-error" role="alert">{translateText(error || productError?.message || catalogError?.message)}<button aria-label={translateText("Zatvori poruku")} onClick={() => setError('')}>×</button></div>}
     <p className="engrave-note">{translateText('Nacrti gostiju dostupni su 24 sata. Nacrti na nalogu čuvaju se 30 dana od poslednje izmene. Gravure potvrđenih porudžbina ostaju sačuvane.')}</p>
     {translateText(!slug ? <>
-      <section className="engrave-card"><h2>{translateText("Izaberite sat za graviranje")}</h2><input aria-label={translateText("Pretražite satove")} placeholder={translateText("Pretražite model ili brend…")} value={query} onChange={(event) => setQuery(event.target.value)} />{catalogLoading && <p>{translateText("Učitavanje satova…")}</p>}<div className="engrave-products">{products.map((p) => <Link key={p.id} to={`/graviranje?slug=${encodeURIComponent(p.slug)}`}><ProgressiveImage src={p.thumbnailUrl || p.image || p.primaryImageUrl} alt={translateText(p.name)} loading="lazy" /><b>{translateText(p.name)}</b><span>{money(p.price)}</span></Link>)}</div>
+      <section className="engrave-card"><h2>{translateText("Izaberite sat za graviranje")}</h2><input aria-label={translateText("Pretražite satove")} placeholder={translateText("Pretražite model ili brend…")} value={query} onChange={(event) => setQuery(event.target.value)} />{catalogLoading && <p>{translateText("Učitavanje satova…")}</p>}<div className="engrave-products">{products.map(p => (
+          <Link key={p.id} to={`/graviranje?slug=${encodeURIComponent(p.slug)}`}>
+            <ProgressiveImage src={p.thumbnailUrl || p.image || p.primaryImageUrl} alt={translateText(p.name)} loading="lazy" />
+            <b>{translateText(p.name)}</b>
+            <span>{money(p.price)}</span>
+            {p._catalogStale && <small>{translateText('Poslednja poznata cena · čeka potvrdu')}</small>}
+          </Link>
+        ))}</div>
         {!catalogLoading && !catalogError && !products.length && <p role="status">{translateText("Nema satova za zadatu pretragu.")}</p>}
         {catalogError && <button type="button" onClick={catalogListing.retry}>{translateText("Pokušajte ponovo")}</button>}
         {catalogPages > 1 && <nav className="engrave-pagination" aria-label={translateText("Izbor sata")} aria-busy={catalogListing.updating}>

@@ -286,6 +286,7 @@ export const cookieInventory = {
     {
       "id": "catalogue",
       "title": "Lokalni keš kataloga",
+      "note": "Uz dozvolu za lokalno pamćenje, otvorena kartica pamti do 48 posećenih prvih stranica kataloga. Pri povratku vidite prethodni prikaz dok proveravamo cene i stanje. Ovaj pregled se briše kada ponovo učitate stranicu, zatvorite karticu ili povučete dozvolu.",
       "entries": [
         {
           "name": "catalog-scroll:*",

@@ -2896,6 +2896,7 @@
   "Do 5 minuta od potvrde servera": "Up to 5 minutes after server confirmation",
   "Čuva kratkotrajne kopije javnih podataka o artiklima radi bržeg učitavanja. Istekli podaci se ne koriste.": "Keeps short-lived copies of public product data for faster loading. Expired data is not used.",
   "Lokalni keš kataloga": "Local catalogue cache",
+  "Uz dozvolu za lokalno pamćenje, otvorena kartica pamti do 48 posećenih prvih stranica kataloga. Pri povratku vidite prethodni prikaz dok proveravamo cene i stanje. Ovaj pregled se briše kada ponovo učitate stranicu, zatvorite karticu ili povučete dozvolu.": "If you allow local storage, the open tab remembers up to 48 catalogue first pages you have visited. When you return, the previous results appear while we check prices and availability. Reloading the page, closing the tab or withdrawing permission clears these previews.",
   "6 meseci od poslednjeg korišćenja": "6 months from last use",
   "Google može da pamti podešavanja svojih usluga, kao što je jezik.": "Google may remember preferences for its services, such as language.",
   "13 meseci": "13 months",

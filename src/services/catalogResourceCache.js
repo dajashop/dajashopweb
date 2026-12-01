@@ -1,14 +1,29 @@
 import { invalidateCatalogDisk, persistentCatalogKey, readCatalogDisk, writeCatalogDisk } from './catalogDiskCache.js';
 import { onStaffAccessTokenChange } from './apiClient.js';
+import { isPreferenceStorageAllowed } from './consentStorage.js';
 
 // Bounded, in-memory cache; public and staff resources use separate keys.
 const entries = new Map();
 const requests = new Map();
+// Visited first pages are display-only. They never satisfy a fresh data request
+// and are not written to IndexedDB with a longer lifetime.
+const listingPreviews = new Map();
 let diskGeneration = 0;
 const TTL = 60_000;
 const RETAIN = 5 * 60_000;
 const BRAND_PREVIEW_RETAIN = 15 * 60_000;
 const updates = 'daja:catalog-cache-invalidated';
+
+export function listingPreview(key) {
+  return listingPreviews.has(key) && isPreferenceStorageAllowed() ? listingPreviews.get(key) : null;
+}
+
+export function rememberListingPreview(key, value) {
+  if (!Array.isArray(value?.items) || staleCatalog(value) || !isPreferenceStorageAllowed()) return;
+  listingPreviews.delete(key);
+  listingPreviews.set(key, value);
+  if (listingPreviews.size > 48) listingPreviews.delete(listingPreviews.keys().next().value);
+}
 
 export function staleCatalog(value) {
   return value?._catalogStale === true;
@@ -51,6 +66,7 @@ export function rememberResource(key, value, persist = true) {
 }
 
 export function catalogAffected(key, value, detail = {}) {
+  if (detail.scope === 'staff-listings') return key.startsWith('admin:');
   if (detail.scope === 'staff') return key.startsWith('admin:') || key.startsWith('product:staff:');
   if (detail.scope === 'filters') return key.startsWith('listing:') || key.startsWith('admin:');
   if (detail.scope === 'variants') return key.startsWith('product:') || key.startsWith('variants:') || key.startsWith('listing:');
@@ -70,7 +86,20 @@ export function catalogAffected(key, value, detail = {}) {
   return key.startsWith('listing:') || key.startsWith('admin:') || key.startsWith('collections:');
 }
 
-function invalidate(matches, disk = false) {
+function invalidate(matches, disk = false, changedProduct) {
+  for (const [key, page] of listingPreviews) {
+    if (!matches(key, page)) continue;
+    if (!changedProduct) {
+      listingPreviews.delete(key);
+      continue;
+    }
+    // Membership and sort order will be confirmed on the next read. Drop any
+    // known changed card immediately, including hidden or deleted products.
+    const remaining = page.items.filter(item => !changedProduct(item));
+    if (remaining.length === page.items.length) continue;
+    if (remaining.length) listingPreviews.set(key, { ...page, items: remaining });
+    else listingPreviews.delete(key);
+  }
   for (const [key, entry] of requests) {
     if (!matches(key, entries.get(key)?.value)) continue;
     requests.delete(key);
@@ -85,8 +114,13 @@ function invalidate(matches, disk = false) {
 export function invalidateCatalogResource(key) {
   invalidate(candidate => key === candidate, true);
 }
-export function handleCatalogInvalidation(detail, broadcast = true) {
-  invalidate((key, value) => catalogAffected(key, value, detail), true);
+export function handleCatalogInvalidation(detail = {}, broadcast = true) {
+  const slugs = [detail.slug, detail.previousSlug].filter(Boolean);
+  const ids = [detail.id, detail.productId].filter(Boolean);
+  const changedProduct = slugs.length || ids.length
+    ? item => slugs.includes(item.slug) || ids.includes(item.id) || ids.includes(item.productId)
+    : null;
+  invalidate((key, value) => catalogAffected(key, value, detail), detail.scope !== 'staff-listings', changedProduct);
   window.dispatchEvent(new CustomEvent(updates, { detail }));
   if (broadcast) channel?.postMessage(detail);
 }
@@ -130,16 +164,19 @@ export function requestResource(key, loader, { signal, force = false, cacheResul
       if (cacheResult && !controller.signal.aborted && requests.get(key) === entry) {
         if (value == null || value.redirectTo) {
           entries.delete(key);
+          listingPreviews.delete(key);
           diskGeneration++;
           void invalidateCatalogDisk(candidate => candidate === key);
         } else if (!staleCatalog(value)) rememberResource(key, value);
       }
       return value;
     }).catch(error => {
-      if (requests.get(key) === entry && (error.status === 404 || error.status === 410)) {
-        entries.delete(key);
-        diskGeneration++;
-        void invalidateCatalogDisk(candidate => candidate === key);
+      if (requests.get(key) === entry && [401, 403, 404, 410].includes(error.status)) {
+        if (key.startsWith('admin:') && [401, 403].includes(error.status)) {
+          invalidate(candidate => candidate.startsWith('admin:'));
+        } else {
+          invalidateCatalogResource(key);
+        }
       }
       throw error;
     }).finally(() => {
@@ -172,6 +209,9 @@ export function requestResource(key, loader, { signal, force = false, cacheResul
   });
 }
 if (typeof window !== 'undefined') {
+  window.addEventListener('daja:consent-state', event => {
+    if (!event.detail.preferences || !event.detail.ready) listingPreviews.clear();
+  });
   onStaffAccessTokenChange(() => invalidate(key => catalogAffected(key, null, { scope: 'staff' })));
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel('daja-public-catalog-v2');
