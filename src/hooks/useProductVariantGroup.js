@@ -24,14 +24,21 @@ export default function useProductVariantGroup(slug, product) {
       controller?.abort();
       controller = new AbortController();
       const signal = controller.signal;
+      setResult(current => current.slug === slug && current.retry ? { ...current, retrying: true } : current);
       try {
         const group = await requestResource(resourceKey, requestSignal => variantGroupsApi.publicMembers(slug, requestSignal, force), { signal, force });
         if (mounted && !signal.aborted) {
           stored = group;
           setResult({ slug, source: product, ...group });
         }
-      } catch (error) {
-        if (mounted && !signal.aborted) setResult(current => current.slug === slug ? current : { slug, source: product, items: [], groupId: null });
+      } catch {
+        if (!mounted || signal.aborted) return;
+        const retry = () => { if (mounted) void load(); };
+        setResult(current => ({
+          ...(current.slug === slug ? current : { slug, source: product, items: [], groupId: null }),
+          retry,
+          retrying: false,
+        }));
       }
     };
     if (!cachedResource(resourceKey, true)) void load();

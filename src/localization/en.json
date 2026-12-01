@@ -632,6 +632,7 @@
   "Bez suvišnih pitanja": "No unnecessary questions",
   "SSL zaštita podataka": "SSL data protection",
   "Dostupne varijante": "Available variants",
+  "Učitavanje varijanti nije uspelo.": "The variants could not be loaded.",
   "Učitavanje izabrane varijante…": "Loading selected variant…",
   "Možda će vas zanimati": "You may also like",
   "Učitavanje artikla za izmenu nije uspelo:": "Could not load the item for editing:",

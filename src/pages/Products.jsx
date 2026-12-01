@@ -105,7 +105,7 @@ export default function Product() {
     if (p?.redirectTo) navigate(p.redirectTo, { replace: true });
   }, [navigate, p?.redirectTo]);
 
-  const { items: relatedVariants, groupId: variantGroupId } = useProductVariantGroup(slug, p);
+  const { items: relatedVariants, groupId: variantGroupId, retry, retrying } = useProductVariantGroup(slug, p);
 
   const selectVariant = async (variant) => {
     selection.current?.abort();
@@ -232,7 +232,8 @@ export default function Product() {
               if (patch.slug && patch.slug !== slug) navigate(`/product/${patch.slug}`, { replace: true });
             }}
             onDeleted={() => navigate(departmentPath, { replace: true })} /></ClientOnly> : null} />
-          <ProductVariants product={p} relatedVariants={relatedVariants} onSelect={selectVariant} pendingSlug={pendingSlug} />
+          <ProductVariants product={p} relatedVariants={relatedVariants} onSelect={selectVariant} pendingSlug={pendingSlug}
+            onRetry={retry} retrying={retrying} />
           <BatteryQuantityChoice product={p} quantity={purchaseQuantity} quantityInCart={batteryQuantityInCart} onChange={setBatteryQuantity} />
 
           <ProductActions

@@ -18,6 +18,13 @@
   flex-wrap: wrap;
   gap: 14px;
 }
+.variants-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.875rem;
+}
 .variant-card {
   display: block;
   color: inherit;

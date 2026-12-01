@@ -6,13 +6,23 @@ import Link from '../ProductLink.jsx';
 import { batteryPackaging } from '../../utils/batteryPackaging.js';
 import './ProductVariants.css';
 
-export default function ProductVariants({ product, relatedVariants, onSelect, pendingSlug }) {
+export default function ProductVariants({ product, relatedVariants, onSelect, pendingSlug, onRetry, retrying }) {
   const { t: translateText, money } = useStorefront();
   const packs = Boolean(batteryPackaging(product));
 
   const members = [product, ...(relatedVariants || [])]
     .sort((a, b) => (packs ? (batteryPackaging(a)?.quantity ?? 0) - (batteryPackaging(b)?.quantity ?? 0) : 0) || String(a.name).localeCompare(String(b.name), 'sr') || String(a.id).localeCompare(String(b.id)));
-  if (!relatedVariants?.length) return null;
+  if (!relatedVariants?.length) {
+    if (!onRetry) return null;
+    return (
+      <div className="product__variants variants-retry" aria-busy={Boolean(retrying)}>
+        <span role="status">{translateText('Učitavanje varijanti nije uspelo.')}</span>
+        <button type="button" className="btn btn--ghost-sm" onClick={onRetry} disabled={retrying}>
+          {translateText('Pokušaj ponovo')}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="product__variants" aria-busy={Boolean(pendingSlug)}>
       <h2 className="variants-title"><Layers size={16} /><span>{translateText(packs ? 'Izaberite pakovanje' : 'Dostupne varijante')}</span></h2>
