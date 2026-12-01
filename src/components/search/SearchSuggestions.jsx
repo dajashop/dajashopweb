@@ -59,7 +59,9 @@ function SuggestedPhrase({ phrase, query }) {
 export default function SearchSuggestions({ preferDepartment, previewPhrases = [], data, recent, preferencesAllowed, onForget, onPrivacySettings, onProductSelect, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
   const { t: translateText, localizePath } = useStorefront();
   const matchesRef = useRef(null);
+  const refinementsRef = useRef(null);
   const [columns, setColumns] = useState(2);
+  const [completionCount, setCompletionCount] = useState(3);
   useLayoutEffect(() => {
     const section = matchesRef.current;
     const measure = () => {
@@ -78,7 +80,36 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
     observer.observe(section);
     return () => observer.disconnect();
   }, []);
-  useLayoutEffect(() => { onActive(-1); }, [columns, onActive]);
+  useLayoutEffect(() => {
+    const group = refinementsRef.current;
+    if (!group) return;
+    const products = matchesRef.current;
+    const viewport = group.closest('.live-search__viewport');
+    const heading = group.querySelector('h3');
+    const row = group.querySelector('button');
+    const siblings = [...group.parentElement.children].filter(section => section !== group);
+    const heightWithMargins = element => {
+      const style = getComputedStyle(element);
+      return element.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+    };
+    function measure() {
+      if (!row.offsetHeight) return;
+      const occupied = siblings.reduce((height, section) => height + heightWithMargins(section), 0)
+        + parseFloat(getComputedStyle(group).marginTop) + heightWithMargins(heading);
+      const availableHeight = viewport.closest('.live-search--mobile') ? viewport.clientHeight / 4 : products.offsetHeight - occupied;
+      const availableRows = Math.floor(availableHeight / row.offsetHeight);
+      setCompletionCount(Math.max(2, Math.min(data.completions.length, availableRows)));
+    }
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    [viewport, products, heading, row, ...siblings].forEach(element => observer.observe(element));
+    return () => observer.disconnect();
+  }, [data]);
+  useLayoutEffect(() => { onActive(-1); }, [columns, completionCount, onActive]);
 
   const hasQuery = query.trim().length >= 2;
   const groups = data?.groups || {};
@@ -129,7 +160,13 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
         <span><strong>{translateText(item.label)}</strong><small>{translateText(departmentNames[item.detail] || item.detail)}</small></span><ArrowUpRight size={14} aria-hidden="true" />
       </a>)}
     </section>)}
-    {hasQuery && data?.completions?.length > 0 && <section className="live-search__group"><h3>{translateText("Nastavi pretragu")}</h3>{data.completions.map(item=><button type="button" key={item.query} className="live-search__completion" {...option(()=>onCorrect(item.query))}><span>{translateText(item.label)}</span><small>{translateText(item.count)}</small><ArrowUpRight size={14}/></button>)}</section>}
+    {hasQuery && data?.completions?.length > 0 && <section ref={refinementsRef} className="live-search__group">
+      <h3>{translateText('Možda tražiš')}</h3>
+      {data.completions.slice(0, completionCount).map(item => <button type="button" key={item.query}
+        className="live-search__completion" title={item.query} {...option(() => onCorrect(item.query))}>
+        <span>{item.label}</span><small>{item.count}</small><ArrowUpRight size={14} aria-hidden="true" />
+      </button>)}
+    </section>}
     <section className="live-search__group live-search__categories" aria-label={translateText("Odeljenja")}><h3>{translateText("Istražite odeljenja")}</h3><div>
       {categories.map((item) => <a key={item.href} href={localizePath(item.href)} className="live-search__category" {...link(item.href)}>{translateText(item.label)}<ArrowUpRight size={12} aria-hidden="true" /></a>)}
     </div></section>
@@ -173,7 +210,6 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
         <div className="live-search__history-heading">
           <History size={15} aria-hidden="true" />
           <h3 id={`${idPrefix}-history`}>{translateText('Nedavne pretrage')}</h3>
-          {recent.length > 0 && <button type="button" {...option(() => onForget(), false)}>{translateText('Obriši sve')}</button>}
         </div>
         {recent.length > 0 ? <div className="live-search__history-items">
           {recent.map(({ q }) => <div className="live-search__history-item" key={q}>
@@ -186,6 +222,8 @@ export default function SearchSuggestions({ preferDepartment, previewPhrases = [
           : <button className="live-search__history-settings" type="button" {...option(onPrivacySettings, false)}>
             {translateText('Podesi lokalno pamćenje')}
           </button>}
+        {recent.length > 0 && <button className="live-search__history-clear" type="button"
+          {...option(() => onForget(), false)}>{translateText('Obriši sve')}</button>}
       </section>
       {hasQuery && data && !loading && !error && <a href={localizePath(seeAllHref)} className="live-search__all"
         {...link(seeAllHref, () => onSearch(query, literal))}>{translateText("Prikaži sve (")}{translateText(data.total)})<ArrowRight size={17} aria-hidden="true" /></a>}

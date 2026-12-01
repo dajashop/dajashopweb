@@ -24,6 +24,7 @@
   --search-card-gap: 10px;
   --search-image-height: clamp(132px, calc(var(--search-panel-height, 100vh) / 2 - 172px), 250px);
 }
+.live-search--desktop .live-search__matches { align-self: start; }
 .live-search__product-grid { display: grid; grid-template-columns: repeat(var(--search-columns, 2), minmax(0, 1fr)); gap: var(--search-card-gap); }
 .live-search__product { display: flex; flex-direction: column; padding: 8px; border: 1px solid #ededf1; border-radius: 14px; background: #fff; transition: border-color .15s, background .15s; }
 .live-search__thumbnail { display: grid; place-items: center; width: 100%; height: var(--search-image-height); border-radius: 10px; background: #fafafa; color: #b2b3b9; overflow: hidden; }
@@ -45,17 +46,18 @@
 .live-search__footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 22px; background: #fff; border-top: 1px solid #eeeff3; }
 .live-search a.live-search__all { display: inline-flex; flex: 0 0 auto; justify-content: center; align-items: center; gap: 12px; margin-left: auto; padding: 13px 19px; border-radius: 11px; background: #17181b; color: #fff; font-weight: 600; font-size: 13px; }
 .live-search a.live-search__all:hover, .live-search a.live-search__all[aria-selected="true"] { background: #333640; }
-.live-search__history { flex: 1 1 0; min-width: 0; }
+.live-search__history { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+.live-search__history > :not(.live-search__history-clear) { grid-column: 1; }
 .live-search__history-heading { display: flex; align-items: center; gap: 7px; color: #656976; }
 .live-search__history-heading h3 { margin: 0; }
 .live-search__history button { border: 0; background: transparent; color: inherit; padding: 4px 6px; font-size: 12px; }
-.live-search__history-heading button { margin-left: auto; }
+.live-search__history-clear { grid-column: 2; grid-row: 1 / 3; align-self: center; }
 .live-search__history-items { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; overscroll-behavior-x: contain; }
 .live-search__history-item { flex: 0 0 auto; max-width: 100%; display: flex; align-items: center; border: 1px solid #e5e5e8; border-radius: 8px; }
 .live-search__history-item a { padding: 5px 4px 5px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .live-search__history-item button { display: grid; place-items: center; flex-shrink: 0; min-width: 26px; min-height: 26px; }
 .live-search__history p, .live-search__history .live-search__history-settings { margin: 4px 0 0; padding: 0; color: #656976; font-size: 12px; }
-.live-search__history-settings { text-decoration: underline; }
+.live-search__history-settings { justify-self: start; text-decoration: underline; }
 .live-search__loading { display: flex; align-items: center; gap: 9px; color: #7c808a; font-size: 12px; margin: 0 0 12px; }
 .live-search__loading svg { animation: search-pulse 1s ease-in-out infinite alternate; }
 .live-search__skeleton { padding: 8px; border: 1px solid #eeeef2; border-radius: 14px; }
@@ -125,7 +127,11 @@ html.mobile-search-open #root { visibility: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .live-search__loading svg, .live-search__skeleton > span { animation: none; } }
 
-.live-search__completion{display:flex;align-items:center;gap:8px;justify-content:space-between;width:100%;padding:9px 0;text-align:left;background:transparent;border:0;font-size:12px}.live-search__completion span{flex:1}.live-search__completion small{color:#888}.live-search__difference{display:block;color:#777;font-size:11px;line-height:1.5;padding:5px 8px 12px}.live-search__feedback>button{margin:8px 0 0}
+.live-search button.live-search__completion { display: flex; align-items: center; gap: 6px; width: 100%; height: 38px; padding: 2px 0; text-align: left; background: transparent; border: 0; font-size: 12px; }
+.live-search__completion span { flex: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 16px; }
+.live-search__completion small { color: #777; }
+.live-search__completion svg { flex-shrink: 0; }
+.live-search__difference{display:block;color:#777;font-size:11px;line-height:1.5;padding:5px 8px 12px}.live-search__feedback>button{margin:8px 0 0}
 
 .live-search__matches.is-updating .live-search__product-grid { opacity: .6; }
 .live-search__product-grid { transition: opacity 120ms ease; }
