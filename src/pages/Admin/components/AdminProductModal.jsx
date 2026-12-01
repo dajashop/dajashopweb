@@ -170,13 +170,36 @@ function catalogAttributeKey(value) {
   return normalized || 'specification';
 }
 
+function isStudioProvider(provider) {
+  return provider === 'qandq' || provider === 'linkel';
+}
+
+function savedStudioPreview(product, provider, url) {
+  if (!product?.id || !isStudioProvider(provider) || !url || url !== product[`${provider}Url`]?.trim()) return null;
+  const status = product[`${provider}Status`] || 'unverified';
+  const message = {
+    checking: 'Provera je zakazana ili je u toku.',
+    unverified: 'Link je sačuvan. Provera još nije potvrđena.',
+    paused: 'Provera dobavljača je pauzirana.',
+    disabled: 'Provera ovog linka je isključena.',
+    deferred: 'Provera dobavljača je odložena.',
+    waiting_confirmation: 'Čeka se ponovna provera za potvrdu stanja.',
+  }[status];
+  return {
+    status, message,
+    stockStatus: product[`${provider}StockStatus`],
+    priceAmount: product[`${provider}LastGoodResult`]?.regularPrice === true ? product[`${provider}PriceAmount`] : null,
+    priceCurrency: product[`${provider}PriceCurrency`],
+  };
+}
+
 function SupplierStockPreview({ result, showPrice = false }) {
   if (!result) return null;
 
   if (result.status !== 'available') {
     const missing = result.status === 'missing';
-    const label = result.status === 'checking' ? 'Proveravam link…'
-      : result.message || (missing ? 'Stranica artikla nije pronađena.' : 'Stanje kod dobavljača nije potvrđeno.');
+    const label = result.message || (result.status === 'checking' ? 'Proveravam link…'
+      : missing ? 'Stranica artikla nije pronađena.' : 'Stanje kod dobavljača nije potvrđeno.');
 
     return (
       <span className={`mt-1 block text-xs font-semibold ${missing ? 'text-red-700' : 'text-amber-700'}`}>
@@ -911,9 +934,10 @@ export default function AdminProductModal({
   const previewSupplier = async (provider, value) => {
     const url = String(value || '').trim();
     supplierPreviewUrlRef.current[provider] = url;
+    if (savedStudioPreview(product, provider, url)) return;
     const showPreview = (result) => {
       if (supplierPreviewUrlRef.current[provider] !== url) return;
-      setSupplierPreviews((previous) => ({ ...previous, [provider]: result }));
+      setSupplierPreviews((previous) => ({ ...previous, [provider]: result && { ...result, inputUrl: url } }));
     };
     if (!url) {
       showPreview(null);
@@ -978,13 +1002,18 @@ export default function AdminProductModal({
     const links = [
       ['ekka', product.supplierUrl],
       ['bultime', product.bultimeUrl],
-      ['linkel', product.linkelUrl],
       ['milano', product.milanoUrl],
       ['timezone', product.timezoneUrl],
-      ['qandq', product.qandqUrl],
     ].filter(([, url]) => url);
     links.forEach(([provider, url]) => { void previewSupplier(provider, url); });
-  }, [product?.id, product?.supplierUrl, product?.bultimeUrl, product?.linkelUrl, product?.milanoUrl, product?.timezoneUrl, product?.qandqUrl]);
+  }, [product?.id, product?.supplierUrl, product?.bultimeUrl, product?.milanoUrl, product?.timezoneUrl]);
+
+  const studioPreview = (provider) => {
+    const url = (form[`${provider}Url`] || '').trim();
+    const saved = savedStudioPreview(product, provider, url);
+    const draft = supplierPreviews[provider];
+    return saved || (draft?.inputUrl === url ? draft : null);
+  };
 
   const loadExchangeRate = async () => {
     if (eurRsdRate) return eurRsdRate;
@@ -2197,9 +2226,11 @@ export default function AdminProductModal({
                     ] : isEyewearDepartment ? [
                       ['Milano Group', 'milano', product?.milanoPriceAmount, product?.milanoPriceCurrency],
                     ] : []).map(([label, provider, savedAmount, savedCurrency]) => {
-                      const preview = supplierPreviews[provider];
-                      const amount = preview?.status === 'available' ? preview.priceAmount : savedAmount;
-                      const currency = preview?.status === 'available' ? preview.priceCurrency : savedCurrency;
+                      const studio = isStudioProvider(provider);
+                      const preview = studio ? studioPreview(provider) : supplierPreviews[provider];
+                      const usePreview = studio || preview?.status === 'available';
+                      const amount = usePreview ? preview?.priceAmount : savedAmount;
+                      const currency = usePreview ? preview?.priceCurrency : savedCurrency;
                       let display = '—';
                       if (amount !== null && amount !== undefined) {
                         const numeric = Number(amount);
@@ -2248,7 +2279,7 @@ export default function AdminProductModal({
                       className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 text-neutral-900 outline-none focus:ring-2 focus:ring-neutral-200"
                       placeholder="https://www.linkel.rs/sr/..."
                     />
-                    <SupplierStockPreview result={supplierPreviews.linkel} />
+                    <SupplierStockPreview result={studioPreview('linkel')} />
                   </label>
                 </div>}
                 {isWatchDepartment && <div className="order-8 md:col-span-2">
@@ -2269,7 +2300,7 @@ export default function AdminProductModal({
                   ...(isEyewearDepartment ? [['milano', 'Milano Group', 'https://milanogroup.eu/shop/...']] : []),
                   ...(isWatchDepartment ? [['timezone', 'Timezone', 'https://timezone-bg.com/product/...'], ['qandq', 'Stilius', 'https://stiliusltd.com/product.php?id=19894']] : []),
                 ].map(([provider, label, placeholder]) => {
-                  const result = supplierPreviews[provider];
+                  const result = isStudioProvider(provider) ? studioPreview(provider) : supplierPreviews[provider];
                   return <div key={provider} className="order-8 md:col-span-2">
                     <label className="block">
                       <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1 block">{label} link (interno)</span>
