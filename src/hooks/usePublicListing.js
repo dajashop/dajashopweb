@@ -11,9 +11,11 @@ import { useConsent } from '../context/ConsentContext.jsx';
 import { persistentCatalogKey } from '../services/catalogDiskCache.js';
 
 const listingKey = (route, admin) => `${admin ? 'admin' : 'listing'}:${route}`;
-function requestListing(route, admin, signal, force = false) {
-  return requestResource(listingKey(route, admin),
-    requestSignal => admin ? catalogApi.adminListing(route, requestSignal) : catalogApi.listing(route, requestSignal, force),
+function requestListing(route, admin, signal, force = false, previous) {
+  const key = listingKey(route, admin);
+  const cards = (previous || cachedResource(key) || listingPreview(key))?.items;
+  return requestResource(key,
+    requestSignal => admin ? catalogApi.adminListing(route, requestSignal, cards) : catalogApi.listing(route, requestSignal, force, cards),
     { signal, force });
 }
 export default function usePublicListing(route, seedField, enabled = true, includeHiddenForAdmin = false) {
@@ -96,7 +98,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
             setState({ route: cacheKey, request: cacheKey, scope, data: known, error: null, pending: true });
           }
         }
-        const result = await requestListing(route, includeHiddenForAdmin, signal, force);
+        const result = await requestListing(route, includeHiddenForAdmin, signal, force, known);
         if (!active()) return;
         retriedHome = false;
         known = result;
@@ -122,8 +124,10 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     if (!cachedResource(cacheKey, true)) void load(false, true);
     const refresh = event => {
       if (!catalogAffected(cacheKey, known, event.detail)) return;
-      known = null;
-      if (firstPage && preferencesAllowed) {
+      const keepCards = route.startsWith('page?') && (event.detail?.scope === 'listings' ||
+        event.detail?.scope === 'staff-listings' || event.detail?.productId || event.detail?.id || event.detail?.slug);
+      if (!keepCards) known = null;
+      if (!keepCards && firstPage && preferencesAllowed) {
         setState({ route: cacheKey, request: cacheKey, scope, data: listingPreview(cacheKey), error: null, pending: true });
       }
       void load(true);

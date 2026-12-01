@@ -140,7 +140,7 @@ export async function writeCatalogDisk(key, entry, isCurrent) {
   } catch { /* Private browsing or storage pressure leaves the memory cache available. */ }
 }
 
-export async function invalidateCatalogDisk(matches) {
+export async function invalidateCatalogDisk(matches, retain) {
   try {
     const db = await openCache();
     if (!db || !allowed()) return;
@@ -159,10 +159,19 @@ export async function invalidateCatalogDisk(matches) {
       if (!cursor) return;
       if (!allowed() || current !== generation) { tx.abort(); return; }
       const expiry = diskExpiry(cursor.value.retainUntil, cursor.value.generatedAt);
-      if (expiry <= Date.now() || matches(cursor.key, cursor.value.product)) {
+      const changed = matches(cursor.key, cursor.value.product);
+      if (expiry <= Date.now() || (changed && !retain?.(cursor.key))) {
         cursor.delete();
         store.delete(cursor.key);
-      } else nextExpiry = Math.min(nextExpiry, expiry);
+      } else {
+        nextExpiry = Math.min(nextExpiry, expiry);
+        if (changed) {
+          const record = store.get(cursor.key);
+          record.onsuccess = () => {
+            if (record.result?.freshUntil) store.put({ ...record.result, freshUntil: 0 });
+          };
+        }
+      }
       cursor.continue();
     };
   } catch { /* Public catalog remains available without persistent storage. */ }

@@ -475,6 +475,24 @@ export const authApi = {
   },
 };
 
+function knownCardVersions(items, route) {
+  if (!items?.length || items.length > 32 || route.length > 2800) return undefined;
+  const versions = items.map(item => item.cardVersion);
+  return versions.every(version => typeof version === 'string' && /^[A-Za-z0-9_-]{22}$/.test(version))
+    ? versions.join(',') : undefined;
+}
+
+function mergeListingCards(data, previous) {
+  const { cardOrder, ...page } = data;
+  const changed = data.items.map(normalizeProduct);
+  if (!Array.isArray(cardOrder)) return { ...page, items: changed };
+  const byVersion = new Map(previous?.map(item => [item.cardVersion, item]));
+  for (const card of changed) byVersion.set(card.cardVersion, card);
+  const items = cardOrder.map(version => byVersion.get(version));
+  if (items.some(card => !card)) throw new Error('Nepotpuni podaci kataloga.');
+  return { ...page, items };
+}
+
 export const catalogApi = {
   async search(params = {}, { signal, staff = false } = {}) {
     const publicSearch = () => apiRequest('/public/catalog/search', { auth: false, query: params, signal });
@@ -496,7 +514,7 @@ export const catalogApi = {
     const product = await apiRequest(`/staff/catalog/products/${encodeURIComponent(slug)}`, { staff: true, signal, query: { variant } });
     return normalizeProduct({ ...product, isVisible: product.published !== false && product.active !== false });
   },
-  async listing(route, signal, refresh = false) {
+  async listing(route, signal, refresh = false, previous) {
     let data;
     const request = new URLSearchParams(route.slice(5));
     const department = route.startsWith('page?') ? request.get('department') : null;
@@ -506,6 +524,7 @@ export const catalogApi = {
     const apiRoute = configuration?.version && route.startsWith('page?') ? `${route}&configurationVersion=${encodeURIComponent(configuration.version)}` : route;
     try {
       data = await apiRequest(`/public/catalog/${apiRoute}`, { auth: false, signal,
+        query: { knownCards: department ? knownCardVersions(previous, apiRoute) : undefined },
         ...(refresh ? { headers: { 'X-Daja-Catalog-Refresh': '1' } } : {}) });
     } catch (error) {
       if (error.status !== 404) throw error;
@@ -532,11 +551,13 @@ export const catalogApi = {
       const nextConfiguration = data.configuration || (data.configurationVersion === configuration?.version ? configuration?.configuration : null);
       rememberFilterConfiguration(department, nextConfiguration, data.configurationVersion, requestedAt);
     }
-    return { ...data, items: data.items.map(normalizeProduct) };
+    return mergeListingCards(data, previous);
   },
-  async adminListing(route, signal) {
+  async adminListing(route, signal, previous) {
     const query = new URLSearchParams(route.slice(route.indexOf('?') + 1));
     const department = query.get('department');
+    const known = knownCardVersions(previous, route);
+    if (known) query.set('knownCards', known);
     const version = adminConfigurationVersions.get(department);
     if (version) query.set('configurationVersion', version);
     let data;
@@ -561,7 +582,7 @@ export const catalogApi = {
     }
     if (data.configuration) rememberFilterConfiguration(department, data.configuration, data.configurationVersion);
     if (data.configurationVersion) adminConfigurationVersions.set(department, data.configurationVersion);
-    return { ...data, items: data.items.map(normalizeProduct) };
+    return mergeListingCards(data, previous);
   },
   async listRawProducts(signal) {
     const items = [];

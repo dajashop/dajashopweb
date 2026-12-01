@@ -113,9 +113,10 @@ export function catalogAffected(key, value, detail = {}) {
   return key.startsWith('listing:') || key.startsWith('admin:') || key.startsWith('collections:');
 }
 
-function invalidate(matches, disk = false, changedProduct) {
+function invalidate(matches, disk = false, changedProduct, keepPages = false) {
+  const retain = key => keepPages && /^(?:listing|admin):page\?/.test(key);
   for (const [key, page] of listingPreviews) {
-    if (!matches(key, page)) continue;
+    if (retain(key) || !matches(key, page)) continue;
     if (!changedProduct) {
       listingPreviews.delete(key);
       continue;
@@ -132,10 +133,14 @@ function invalidate(matches, disk = false, changedProduct) {
     requests.delete(key);
     entry.controller.abort();
   }
-  for (const [key, entry] of entries) if (matches(key, entry.value)) entries.delete(key);
+  for (const [key, entry] of entries) {
+    if (!matches(key, entry.value)) continue;
+    if (retain(key)) entries.set(key, { ...entry, freshUntil: 0 });
+    else entries.delete(key);
+  }
   if (disk) {
     diskGeneration++;
-    void invalidateCatalogDisk(matches);
+    void invalidateCatalogDisk(matches, retain);
   }
 }
 export function invalidateCatalogResource(key) {
@@ -153,7 +158,8 @@ export function handleCatalogInvalidation(detail = {}, broadcast = true) {
   const changedProduct = slugs.length || ids.length
     ? item => slugs.includes(item.slug) || ids.includes(item.id) || ids.includes(item.productId)
     : null;
-  invalidate((key, value) => catalogAffected(key, value, detail), detail.scope !== 'staff-listings', changedProduct);
+  invalidate((key, value) => catalogAffected(key, value, detail), detail.scope !== 'staff-listings', changedProduct,
+    detail.scope === 'listings' || detail.scope === 'staff-listings' || Boolean(changedProduct));
   window.dispatchEvent(new CustomEvent(updates, { detail }));
   if (broadcast) channel?.postMessage(detail);
 }
@@ -167,7 +173,11 @@ export async function restoreCatalogResource(key) {
     new Promise(resolve => { timer = setTimeout(() => resolve(null), 45); }),
   ]).finally(() => clearTimeout(timer));
   if (!stored || start !== diskGeneration) return null;
-  if (!cachedResource(key, true)) rememberResource(key, stored.value, false);
+  if (!cachedResource(key, true)) {
+    rememberResource(key, stored.value, false);
+    const entry = entries.get(key);
+    if (entry?.value === stored.value) entry.freshUntil = Math.min(entry.freshUntil, stored.freshUntil ?? 0);
+  }
   return cachedResource(key);
 }
 
