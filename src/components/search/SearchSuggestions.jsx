@@ -42,13 +42,18 @@ function SuggestionContext({ context }) {
 
 function SuggestedPhrase({ phrase, query }) {
   const typed = query.trim();
+  if (!typed) return phrase;
+  const parts = [];
+  let start = 0;
   for (let i = 0; i <= phrase.length - typed.length; i++) {
     const match = phrase.slice(i, i + typed.length);
     if (queryCollator.compare(match, typed) === 0) {
-      return <><strong>{phrase.slice(0, i)}</strong>{match}<strong>{phrase.slice(i + typed.length)}</strong></>;
+      parts.push(phrase.slice(start, i), <strong key={i}>{match}</strong>);
+      start = i + typed.length;
+      i = start - 1;
     }
   }
-  return <strong>{phrase}</strong>;
+  return <>{parts}{phrase.slice(start)}</>;
 }
 
 export default function SearchSuggestions({ preferDepartment, previewPhrases = [], data, recent, preferencesAllowed, onForget, onPrivacySettings, onProductSelect, onSearch, loading, error, retry, query, recommendations, onNavigate, onCorrect, onLiteral, literal = false, active, onActive, idPrefix = 'live-search' }) {
