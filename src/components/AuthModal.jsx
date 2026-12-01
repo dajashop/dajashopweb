@@ -196,9 +196,17 @@ export default function AuthModal() {
   // State
   const [identity, setIdentity] = useState('');
   const [password, setPassword] = useState('');
-  const [emailMethod, setEmailMethod] = useState('code');
+  const [passwordFailures, setPasswordFailures] = useState(0);
   const [codeAddress, setCodeAddress] = useState('');
   const [emailCode, setEmailCode] = useState('');
+  const emailAddress = identity.trim().toLowerCase();
+  const signInSession = useRef(0);
+  useLayoutEffect(() => {
+    signInSession.current += 1;
+    setPasswordFailures(0);
+    setCodeAddress('');
+    setEmailCode('');
+  }, [authOpen, mode, emailAddress]);
   const passwordRequirements = [
     { label: 'Min. 8 karaktera', met: password.trim().length >= 8 },
     { label: '1 veliko slovo', met: /[A-Z]/.test(password) },
@@ -274,9 +282,6 @@ export default function AuthModal() {
     );
 
     setLastLogin(savedLogin);
-    setEmailMethod(savedLogin?.provider === 'password' ? 'password' : 'code');
-    setCodeAddress('');
-    setEmailCode('');
     if (!authOpen || isOpening) {
       setPhoneRegistrationNotice(false);
       setIdentity(shouldSuggestEmail ? savedLogin.email : '');
@@ -322,8 +327,8 @@ export default function AuthModal() {
   const phoneChannels = usePhoneVerification();
   const phoneAvailable = phoneChannels.sms || phoneChannels.whatsapp;
   const isPhone = phoneAvailable && isLogin && idType === 'phone';
-  const emailCodeLogin = isLogin && !isPhone && emailMethod === 'code';
-  const showPassword = !isPhone && !emailCodeLogin;
+  const showPassword = !isPhone;
+  const offerEmailCode = isLogin && !isPhone && passwordFailures >= 2;
 
   // --- HANDLERS ---
 
@@ -619,19 +624,39 @@ export default function AuthModal() {
     dismissOauthSuccess();
   }, [oauthJustSucceeded, user?.email, dismissOauthSuccess]);
 
+  async function sendSignInCode() {
+    if (loading || !offerEmailCode) return;
+    const session = signInSession.current;
+    setLoading(true);
+    setErrors({});
+    try {
+      await authApi.requestEmailCode(emailAddress);
+      if (session !== signInSession.current) return;
+      setCodeAddress(emailAddress);
+      setEmailCode('');
+    } catch (err) {
+      if (session === signInSession.current) setErrors({ emailCode: err.message });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function onSubmit(e) {
     e.preventDefault();
     if (loading) return;
-    if (emailCodeLogin && codeAddress) {
+    const session = signInSession.current;
+    if (isLogin && codeAddress) {
       setLoading(true);
       setErrors({});
       try {
         await authApi.verifyEmailCode(codeAddress, emailCode);
         saveLastLogin('email-code', codeAddress);
+        if (session !== signInSession.current) return;
         hideAuth();
         openFlash('Prijava uspešna', 'Dobro došli nazad! ⌚');
-      } catch (err) { setErrors({ emailCode: err.message }); }
-      finally { setLoading(false); }
+      } catch (err) {
+        if (session === signInSession.current) setErrors({ emailCode: err.message });
+      } finally { setLoading(false); }
       return;
     }
     if (!validateForm()) {
@@ -640,13 +665,6 @@ export default function AuthModal() {
     }
     setLoading(true);
     try {
-      if (emailCodeLogin) {
-        const address = identity.trim().toLowerCase();
-        await authApi.requestEmailCode(address);
-        setCodeAddress(address);
-        setEmailCode('');
-        return;
-      }
       if (isLogin) {
         const r = await login({ identity, password, phoneChannel });
         if (r === 'phone-code') {
@@ -672,17 +690,16 @@ export default function AuthModal() {
         }
       }
     } catch (err) {
+      if (session !== signInSession.current) return;
       console.error(err);
       setSubmitCount((prev) => prev + 1);
       const newErrors = {};
-      if (
-        !isPhone &&
-        (err.status === 401 ||
-          err.code === 'auth/invalid-credential' ||
-          /invalid credentials|invalid-credential/i.test(err.message || ''))
-      )
+      const invalidCredentials = err.code === 'INVALID_CREDENTIALS' ||
+        err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password';
+      if (!isPhone && (invalidCredentials || err.status === 401)) {
         newErrors.password = 'Email ili lozinka nisu tačni.';
-      else if (err.code === 'auth/email-already-in-use')
+        if (isLogin && invalidCredentials) setPasswordFailures(count => count + 1);
+      } else if (err.code === 'auth/email-already-in-use')
         newErrors.identity = 'Ovaj email je već registrovan.';
       else if (!isLogin && err.status === 409 && err.code === 'CONFLICT')
         newErrors.identity = err.message;
@@ -894,8 +911,22 @@ export default function AuthModal() {
                             </label>
                             <ErrorMessage message={errors.emailCode} />
                             <button className="btn-primary w-full" disabled={loading || emailCode.length !== 6}>{translateText('Prijavi se')}</button>
-                            <button type="button" className="auth-forgot-password" disabled={loading} onClick={() => { setCodeAddress(''); setEmailCode(''); setErrors({}); }}>{translateText('Promeni email ili zatraži novi kod')}</button>
+                            <button type="button" className="auth-forgot-password" disabled={loading} onClick={() => { setCodeAddress(''); setEmailCode(''); setErrors({}); }}>{translateText('Nazad')}</button>
                           </form>
+                        ) : loginPane && offerEmailCode ? (
+                          <div className="form auth-password-reset-request">
+                            <div className="auth-password-reset-request__intro" role="status">
+                              <h2>{translateText('Želite li da se prijavite kodom?')}</h2>
+                              <p>{translateText('Kod za prijavu možemo poslati na')} <strong>{emailAddress}</strong>.</p>
+                            </div>
+                            <ErrorMessage message={errors.emailCode} />
+                            <button type="button" className="btn-primary w-full" disabled={loading} onClick={sendSignInCode}>{translateText('Pošalji kod na email')}</button>
+                            <button type="button" className="auth-forgot-password" disabled={loading} onClick={() => {
+                              setPasswordFailures(0);
+                              setPassword('');
+                              setErrors({});
+                            }}>{translateText('Nastavi sa lozinkom')}</button>
+                          </div>
                         ) : loginPane && forgotPassword ? (
                           <PasswordResetRequest
                             email={passwordResetEmail}
@@ -1058,10 +1089,6 @@ export default function AuthModal() {
                             </label>
                             {isPhone && loginPane && <PhoneVerificationPicker value={phoneChannel} onChange={setPhoneChannel} channels={phoneChannels} disabled={loading} />}
 
-                            {loginPane && !isPhone && <button type="button" className="auth-forgot-password"
-                              disabled={loading} onClick={() => { setEmailMethod(emailMethod === 'code' ? 'password' : 'code'); setErrors({}); }}>
-                              {translateText(emailMethod === 'code' ? 'Prijavi se lozinkom' : 'Prijavi se kodom na email')}
-                            </button>}
                             {(!loginPane || showPassword) && (
                               <label className="field">
                                 <span>{translateText("Lozinka")}</span>
@@ -1139,7 +1166,7 @@ export default function AuthModal() {
                                   ? 'Prijavljivanje...'
                                   : 'Kreiranje naloga...'
                                 : loginPane
-                                ? emailCodeLogin ? 'Pošalji kod na email' : 'Prijavi se'
+                                ? 'Prijavi se'
                                 : 'Napravi nalog')}
                             </Motion.button>
                             <div
