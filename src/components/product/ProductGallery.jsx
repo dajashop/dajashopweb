@@ -11,7 +11,7 @@ export default function ProductGallery({ product }) {
   const { t: translateText } = useStorefront();
 
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [openGallery, setOpenGallery] = useState(null);
   const [totalTabs, setTotalTabs] = useState(4); // default: 4 taba za manje ekrane
 
   // Breakpoint logika: 700-999 => 8 taba, 1000-1299 => 7 taba, 1300+ => 10 taba
@@ -86,9 +86,6 @@ export default function ProductGallery({ product }) {
   );
 
   const activeItem = mediaList[activeIndex] || mediaList[0];
-  const currentGalleryIndex = galleryImages.findIndex(
-    (img) => img.url === activeItem?.src,
-  );
   const defaultAlt = `${product.brand || ''} ${product.name || ''}`.trim();
   const mainImageAlt =
     activeItem?.altText || product.seo?.imageAltText || defaultAlt || product.name;
@@ -97,13 +94,14 @@ export default function ProductGallery({ product }) {
 
   return (
     <div className={`product__gallery${product.department === 'naocare' ? ' product__gallery--eyewear' : ''}`}>
-      {isGalleryOpen && (
+      {openGallery && (
         <Suspense fallback={null}>
           <ImageGalleryModal
             images={galleryImages}
             containThumbnails={product.department === 'naocare'}
-            initialIndex={Math.max(0, currentGalleryIndex)}
-            onClose={() => setIsGalleryOpen(false)}
+            initialIndex={openGallery.index}
+            displayedPhoto={openGallery.photo}
+            onClose={() => setOpenGallery(null)}
           />
         </Suspense>
       )}
@@ -117,7 +115,14 @@ export default function ProductGallery({ product }) {
         ) : (
           <div
             className="view-image-wrapper cursor-zoom-in relative overflow-hidden"
-            onClick={() => setIsGalleryOpen(true)}
+            onClick={event => {
+              if (!activeItem) return;
+              const image = event.currentTarget.querySelector('img');
+              const photo = image?.currentSrc && image.naturalWidth > 0 && image.naturalHeight > 0
+                ? { src: image.currentSrc, alt: image.alt, aspectRatio: image.naturalWidth / image.naturalHeight }
+                : null;
+              setOpenGallery({ index: activeItem.imageIndex, photo });
+            }}
           >
             <ProgressiveImage
               src={activeItem?.src}
@@ -173,7 +178,7 @@ export default function ProductGallery({ product }) {
               onClick={() => {
                 // Pozicioniramo se na prvu sakrivenu sliku i odmah otvaramo fullscreen
                 setActiveIndex(hiddenImages[0].mediaIndex);
-                setIsGalleryOpen(true);
+                setOpenGallery({ index: hiddenImages[0].imageIndex });
               }}
             >
               <div className="more-thumb__overlay">

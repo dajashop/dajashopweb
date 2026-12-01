@@ -17,12 +17,14 @@ import {
 } from 'lucide-react';
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 
-export default function ImageGalleryModal({ images, initialIndex, onClose, containThumbnails = false }) {
+export default function ImageGalleryModal({ images, initialIndex, displayedPhoto, onClose, containThumbnails = false }) {
   const { t: translateText } = useStorefront();
 
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [isZoomed, setIsZoomed] = useState(false);
-  const [isImgLoaded, setIsImgLoaded] = useState(false);
+  const [imageStatus, setImageStatus] = useState(displayedPhoto ? 'ready' : 'loading');
+  const photo = currentIndex === initialIndex ? displayedPhoto : null;
+  const isImgLoaded = imageStatus === 'ready';
 
   const isDraggingRef = useRef(false);
 
@@ -32,32 +34,24 @@ export default function ImageGalleryModal({ images, initialIndex, onClose, conta
   const invertedX = useTransform(x, (v) => v);
   const invertedY = useTransform(y, (v) => v);
 
-  // Resetuj samo zum i poziciju kad se promeni slika
-  useEffect(() => {
-    setIsZoomed(false);
-    setIsImgLoaded(false);
-    x.set(0);
-    y.set(0);
-  }, [currentIndex]);
-
   // --- PRELOADING ---
   useEffect(() => {
-    if (!images || images.length === 0) return;
+    if (!isImgLoaded || images.length < 2) return;
     const cleanups = [];
-    const preloadImg = (idx) => {
+    const len = images.length;
+    const neighbors = new Set([(currentIndex + 1) % len, (currentIndex + 2) % len, (currentIndex - 1 + len) % len]);
+    neighbors.delete(currentIndex);
+    if (displayedPhoto) neighbors.delete(initialIndex);
+    neighbors.forEach(idx => {
       const src = images[idx]?.url;
       if (!src) return;
       const img = new Image(); img.fetchPriority = 'low';
       let cleanup;
       img.onload = img.onerror = () => cleanup?.();
       cleanup = preloadProductImage(img, src); cleanups.push(cleanup);
-    };
-    const len = images.length;
-    preloadImg((currentIndex + 1) % len);
-    preloadImg((currentIndex + 2) % len);
-    preloadImg((currentIndex - 1 + len) % len);
+    });
     return () => cleanups.forEach(cleanup => cleanup());
-  }, [currentIndex, images]);
+  }, [currentIndex, images, initialIndex, displayedPhoto, isImgLoaded]);
 
   // Navigacija tastaturom
   useEffect(() => {
@@ -70,18 +64,20 @@ export default function ImageGalleryModal({ images, initialIndex, onClose, conta
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, isZoomed]);
+  }, [currentIndex, isZoomed, images, initialIndex, displayedPhoto, onClose]);
 
-  // --- GLAVNA PROMENA: RESETUJEMO LOAD STATE OVDE ---
+  const selectImage = (index) => {
+    if (index === currentIndex) return;
+    setIsZoomed(false);
+    x.set(0);
+    y.set(0);
+    setImageStatus(index === initialIndex && displayedPhoto ? 'ready' : 'loading');
+    setCurrentIndex(index);
+  };
+
   const changeImage = (direction) => {
-    setIsImgLoaded(false); // Prvo sakrij staru
-    setIsZoomed(false); // Odzumiraj
-
-    if (direction === 'next') {
-      setCurrentIndex((prev) => (prev + 1) % images.length);
-    } else {
-      setCurrentIndex((prev) => (prev - 1 + images.length) % images.length);
-    }
+    const step = direction === 'next' ? 1 : -1;
+    selectImage((currentIndex + step + images.length) % images.length);
   };
 
   const toggleZoom = (e) => {
@@ -144,10 +140,13 @@ export default function ImageGalleryModal({ images, initialIndex, onClose, conta
             onClick={(e) => e.stopPropagation()}
           >
             {/* Loader */}
-            {!isImgLoaded && (
+            {imageStatus === 'loading' && (
               <div className="absolute inset-0 flex items-center justify-center z-0">
                 <Loader2 className="w-10 h-10 text-white animate-spin" />
               </div>
+            )}
+            {imageStatus === 'error' && (
+              <p role="status" className="text-white">{translateText('Slika trenutno nije dostupna.')}</p>
             )}
 
             {/* SLIKA */}
@@ -161,18 +160,33 @@ export default function ImageGalleryModal({ images, initialIndex, onClose, conta
               }}
               transition={{ type: 'spring', stiffness: 300, damping: 30 }}
               className={`
-                max-w-[90vw] max-h-[80vh] rounded-lg shadow-2xl select-none transition-opacity duration-300
-                ${isImgLoaded ? 'opacity-100' : 'opacity-0'}
+                max-w-[94vw] rounded-lg shadow-2xl select-none
+                ${imageStatus === 'error' ? 'hidden' : ''}
                 ${isZoomed ? '' : 'cursor-zoom-in'}
               `}
             >
-              <ProgressiveImage
-                src={images[currentIndex].url || '/placeholder.png'}
-                thumbSrc={images[currentIndex].thumb}
-                alt={translateText("Gallery preview")}
-                onLoad={() => setIsImgLoaded(true)}
-                className="max-w-[90vw] max-h-[80vh] object-contain rounded-lg"
-              />
+              {photo ? (
+                <img
+                  src={photo.src}
+                  alt={photo.alt}
+                  loading="eager"
+                  fetchPriority="high"
+                  style={{ width: `min(94vw, calc(${images.length > 1 ? '80dvh' : '94dvh'} * ${photo.aspectRatio}))` }}
+                  className="block h-auto rounded-lg"
+                  onError={() => setImageStatus('error')}
+                />
+              ) : (
+                <ProgressiveImage
+                  src={images[currentIndex].url || images[currentIndex].thumb || '/images/product-placeholder.svg'}
+                  thumbSrc={images[currentIndex].thumb}
+                  alt={translateText("Gallery preview")}
+                  loading="eager"
+                  fetchPriority="high"
+                  onLoad={() => setImageStatus('ready')}
+                  onError={() => setImageStatus('error')}
+                  className="max-w-[90vw] max-h-[80vh] object-contain rounded-lg"
+                />
+              )}
             </motion.div>
 
             {/* Dragger */}
@@ -223,8 +237,7 @@ export default function ImageGalleryModal({ images, initialIndex, onClose, conta
                 key={idx}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsImgLoaded(false);
-                  setCurrentIndex(idx);
+                  selectImage(idx);
                 }}
                 className={`relative h-14 w-14 rounded-lg overflow-hidden border-2 transition-all shrink-0 ${
                   currentIndex === idx
