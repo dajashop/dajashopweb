@@ -67,9 +67,9 @@ export function subscribeProducts({
   };
 }
 
-export async function saveCompleteProduct(input) {
+export async function saveCompleteProduct(input, previousProduct) {
   const result = await adminCatalogApi.saveProductBundle(input);
-  notifyProductsChanged({ staff: true, type: 'upsert', product: result.product, created: !input.product.id });
+  notifyProductsChanged({ staff: true, type: 'upsert', product: result.product, previousProduct, created: !input.product.id });
   return result;
 }
 

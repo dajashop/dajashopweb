@@ -100,6 +100,11 @@ function realtimeNamespaceUrl() {
   return `${new URL(configured).origin}/realtime`;
 }
 
+function applyListingBatch(event) {
+  const changes = event.data?.changes;
+  handleCatalogInvalidation({ scope: 'listings', changes, batchId: JSON.stringify([event.serverTime, changes]) });
+}
+
 function ensureStaffCatalogSocket() {
   if (staffCatalogSocket || staffCatalogListeners.size === 0) return;
   const token = getStaffAccessToken();
@@ -113,6 +118,7 @@ function ensureStaffCatalogSocket() {
   // before the connection changed.
   staffCatalogSocket.on('connect', () => specificationChoicesCache.clear());
   staffCatalogSocket.on('disconnect', () => specificationChoicesCache.clear());
+  staffCatalogSocket.on('catalog.listings.updated', applyListingBatch);
   staffCatalogSocket.on('product.updated', (event) => {
     staffCatalogListeners.forEach((candidate) => candidate.onEvent(event));
   });
@@ -1963,14 +1969,15 @@ export function subscribePublicCatalogRealtime(onEvent, onError) {
   publicCatalogListeners.add(onEvent);
   if (!publicCatalogSocket) {
     publicCatalogSocket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ publicCatalog: true }));
+    publicCatalogSocket.on('catalog.listings.updated', applyListingBatch);
     publicCatalogSocket.on('product.updated', (event) => {
       const { slug, productId, deleted } = event.data || {};
       const catalogCacheInvalidated = Boolean(slug || productId);
-      if (catalogCacheInvalidated) handleCatalogInvalidation({ slug, productId, type: deleted ? 'deleteBySlug' : 'updated' });
+      if (catalogCacheInvalidated) handleCatalogInvalidation({ slug, productId, listingsViaDatabase: event.data?.listingsViaDatabase, type: deleted ? 'deleteBySlug' : 'updated' });
       publicCatalogListeners.forEach(listener => listener({ ...event, catalogCacheInvalidated }));
     });
     publicCatalogSocket.on('catalog.variant-groups.updated', (event) => {
-      window.dispatchEvent(new Event('daja:variant-groups-changed'));
+      window.dispatchEvent(new CustomEvent('daja:variant-groups-changed', { detail: { listingsViaDatabase: event.data?.listingsViaDatabase } }));
       publicCatalogListeners.forEach((listener) => listener(event));
     });
     publicCatalogSocket.on('connect_error', (error) => {

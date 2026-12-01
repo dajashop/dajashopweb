@@ -1503,7 +1503,7 @@ export default function AdminProductModal({
       if (!product && onDraftChange) onDraftChange({ form, pieceDetails, selectedPieceIndex, workTiming: workTiming.meta, savedProductId: savedProductIdRef.current, saveAttempt: completeSaveAttempt.current });
       let completed;
       try {
-        completed = await saveCompleteProduct({ ...completeInput, requestId: completeSaveAttempt.current.requestId });
+        completed = await saveCompleteProduct({ ...completeInput, requestId: completeSaveAttempt.current.requestId }, product);
       } catch (error) {
         // Only a missing route permits the legacy flow. A validation or save
         // failure must never launch a second, partially committed operation.

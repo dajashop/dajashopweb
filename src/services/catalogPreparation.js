@@ -1,7 +1,7 @@
 import { preloadProductImage } from '../utils/productImageFormats.js';
 import { catalogImageSrcSet } from '../utils/catalogImages.js';
 import { apiRequest } from './apiClient.js';
-import { requestResource } from './catalogResourceCache.js';
+import { catalogAffected, catalogInvalidationEvent, requestResource } from './catalogResourceCache.js';
 
 let foreground = 0;
 let lastForeground = 0;
@@ -40,7 +40,7 @@ export async function waitForCatalogPriority(signal) {
 
 const warmedImages = new Map();
 const plans = new Map();
-const planKey = (route, admin) => `catalog-plan:${admin ? 'admin' : 'public'}:${route}`;
+const planKey = (route, admin) => `${admin ? 'admin' : 'listing'}:${route}`;
 export function backgroundCatalogAllowed() {
   const connection = navigator.connection;
   return !connection?.saveData && !['slow-2g', '2g'].includes(connection?.effectiveType);
@@ -121,6 +121,7 @@ export async function waitForVisibleCatalogImages(route, signal) {
 }
 
 if (typeof window !== 'undefined') {
-  ['daja:products-changed', 'daja:variant-groups-changed', 'daja:filters-changed']
-    .forEach(event => window.addEventListener(event, () => plans.clear()));
+  window.addEventListener(catalogInvalidationEvent, event => {
+    for (const key of plans.keys()) if (catalogAffected(key, null, event.detail)) plans.delete(key);
+  });
 }

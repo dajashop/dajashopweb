@@ -1,4 +1,5 @@
 import { invalidateCatalogDisk, persistentCatalogKey, readCatalogDisk, writeCatalogDisk } from './catalogDiskCache.js';
+import { brandUrl, filterUrlEntries } from '../utils/catalogUrls.js';
 import { onStaffAccessTokenChange } from './apiClient.js';
 import { isPreferenceStorageAllowed } from './consentStorage.js';
 
@@ -13,6 +14,7 @@ const TTL = 60_000;
 const RETAIN = 5 * 60_000;
 const BRAND_PREVIEW_RETAIN = 15 * 60_000;
 const updates = 'daja:catalog-cache-invalidated';
+const recentListingBatches = new Set();
 
 export function listingPreview(key) {
   return listingPreviews.has(key) && isPreferenceStorageAllowed() ? listingPreviews.get(key) : null;
@@ -65,7 +67,32 @@ export function rememberResource(key, value, persist = true) {
   if (persist && confirmed && freshUntil > now) void writeCatalogDisk(key, entry, () => entries.get(key) === entry);
 }
 
+function listingAffected(key, changes, configuration) {
+  if (!changes || !key.includes(':page?')) return true;
+  const query = new URLSearchParams(key.slice(key.indexOf(':page?') + 6));
+  const department = query.get('department') || 'satovi';
+  const path = (query.get('pathname') || '').replace(/\/$/, '');
+  const params = new URLSearchParams(query.get('params') || '');
+  const filters = [...params.getAll('brand'), ...params.getAll('brend')];
+  const paths = [...(path.startsWith('/brend/') ? [path] : []), ...filters.map(brandUrl)];
+  return changes.some(change => {
+    if (change.department !== department) return false;
+    if (!paths.length) return true;
+    if (change.brandPaths) return paths.some(path => change.brandPaths.includes(path));
+    if (!change.brand) return true;
+    // A local save can arrive before its committed database notification.
+    if (paths.includes(brandUrl(change.brand))) return true;
+    return filterUrlEntries(configuration).some(({ node, options }) => node.sources?.includes('brand') &&
+      options.some(({ option, slug }) => (paths.includes('/brend/' + slug) || paths.includes(brandUrl(option.label))) &&
+        option.conditions.some(rule => rule.source !== 'brand' || rule.values.includes(change.brand))));
+  });
+}
+
 export function catalogAffected(key, value, detail = {}) {
+  const listing = key.startsWith('listing:') || key.startsWith('admin:') || key.startsWith('collections:');
+  if (detail.scope === 'listings') return listing && listingAffected(key, detail.changes);
+  if (listing && detail.listingsViaDatabase) return false;
+  if (listing && detail.changes) return listingAffected(key, detail.changes, value?.configuration);
   if (detail.scope === 'staff-listings') return key.startsWith('admin:');
   if (detail.scope === 'staff') return key.startsWith('admin:') || key.startsWith('product:staff:');
   if (detail.scope === 'filters') return key.startsWith('listing:') || key.startsWith('admin:');
@@ -115,6 +142,12 @@ export function invalidateCatalogResource(key) {
   invalidate(candidate => key === candidate, true);
 }
 export function handleCatalogInvalidation(detail = {}, broadcast = true) {
+  // Staff/public sockets and another tab may all deliver the same database change.
+  if (detail.scope === 'listings' && detail.batchId) {
+    if (recentListingBatches.has(detail.batchId)) return;
+    recentListingBatches.add(detail.batchId);
+    if (recentListingBatches.size > 32) recentListingBatches.delete(recentListingBatches.values().next().value);
+  }
   const slugs = [detail.slug, detail.previousSlug].filter(Boolean);
   const ids = [detail.id, detail.productId].filter(Boolean);
   const changedProduct = slugs.length || ids.length
@@ -218,11 +251,15 @@ if (typeof window !== 'undefined') {
     channel.onmessage = event => { if (event.data) handleCatalogInvalidation(event.data, false); };
   }
   window.addEventListener('daja:products-changed', event => {
-    const { type, product, slug, id, previousSlug, staff, cacheInvalidated } = event.detail || {};
+    const { type, product, slug, id, previousSlug, staff, cacheInvalidated, created, mediaOnly, previousProduct } = event.detail || {};
     if (cacheInvalidated && !previousSlug) return;
+    const affected = previousProduct ? [previousProduct, product] : created || mediaOnly ? [product] : [];
+    const changes = affected.length && affected.every(item => item?.department && typeof item.brand === 'string')
+      ? affected.map(({ department, brand }) => ({ department, brand })) : undefined;
     handleCatalogInvalidation({ type, slug: slug || product?.slug, id: id || product?.id,
-      productId: product?.productId, previousSlug, ...(staff ? { staff: true } : {}) });
+      productId: product?.productId, previousSlug, listingsViaDatabase: cacheInvalidated,
+      changes, ...(staff ? { staff: true } : {}) });
   });
-  window.addEventListener('daja:variant-groups-changed', () => handleCatalogInvalidation({ scope: 'variants' }));
+  window.addEventListener('daja:variant-groups-changed', event => handleCatalogInvalidation({ scope: 'variants', listingsViaDatabase: event.detail?.listingsViaDatabase }));
   window.addEventListener('daja:filters-changed', () => handleCatalogInvalidation({ scope: 'filters' }));
 }

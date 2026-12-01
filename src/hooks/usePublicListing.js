@@ -135,7 +135,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     const retry = () => { invalidateCatalogResource(cacheKey); void load(true); };
     retryAction.current = retry;
     const unsubscribe = hasDecision && includeHiddenForAdmin ? subscribeStaffCatalogRealtime(event => {
-      if (['product.updated', 'catalog.variant-groups.updated', 'catalog.taxonomy.updated'].includes(event.event)) {
+      if (!event.data?.listingsViaDatabase && ['product.updated', 'catalog.variant-groups.updated', 'catalog.taxonomy.updated'].includes(event.event)) {
         const { productId, slug } = event.data || {};
         handleCatalogInvalidation({ scope: 'staff-listings', productId, slug }, false);
       }

@@ -78,6 +78,7 @@ export default function useCollectionPreviews(enabled = true) {
       }
     }
     const invalidate = event => {
+      if (event.detail?.listingsViaDatabase || event.detail?.scope === 'staff-listings') return;
       if (event !== lastChange) {
         lastChange = event;
         revision++;

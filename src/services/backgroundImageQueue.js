@@ -162,7 +162,7 @@ async function pump() {
               // Refresh visible cards without turning a refresh failure into
               // another upload/attach attempt.
               await adminCatalogApi.getProduct(job.targetProductId, { signal: AbortSignal.timeout(20_000) }).then(product => {
-                window.dispatchEvent(new CustomEvent('daja:products-changed', { detail: { type: 'upsert', product } }));
+                window.dispatchEvent(new CustomEvent('daja:products-changed', { detail: { type: 'upsert', product, mediaOnly: true } }));
               }).catch(() => {});
             }
           }
