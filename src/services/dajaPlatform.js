@@ -1288,21 +1288,20 @@ export const ordersApi = {
 };
 
 async function workforceRead(path, query, options = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
+  const deadline = requestDeadline(45_000, options.signal);
   try {
-    return await apiRequest(path, { ...options, staff: true, query, signal: controller.signal });
+    return await apiRequest(path, { ...options, staff: true, query, signal: deadline.signal });
   } catch (error) {
-    if (controller.signal.aborted) throw new Error('Učitavanje učinka traje predugo. Pokušaj ponovo.');
+    if (!options.signal?.aborted && deadline.signal.aborted) throw new Error('Učitavanje učinka traje predugo. Pokušaj ponovo.');
     throw error;
   } finally {
-    clearTimeout(timer);
+    deadline.dispose();
   }
 }
 
 export const workforceApi = {
-  dashboard(userId, params) {
-    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/dashboard`, params);
+  dashboard(userId, params, signal) {
+    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/dashboard`, params, {signal});
   },
   recordSession(id, body) {
     return apiRequest(`/admin/work-sessions/${encodeURIComponent(id)}`, { staff: true, method: 'PUT', body });
@@ -1310,8 +1309,8 @@ export const workforceApi = {
   abandonSession(id, startedAt) {
     return apiRequest(`/admin/work-sessions/${encodeURIComponent(id)}/abandon`, { staff: true, method: 'POST', body: { startedAt } });
   },
-  timeline(userId, date) {
-    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/timeline`, { date });
+  timeline(userId, date, signal) {
+    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/timeline`, { date }, {signal});
   },
   pricing(userId) {
     return workforceRead('/admin/workforce-pricing', userId ? { userId } : {});
@@ -1338,8 +1337,8 @@ export const workforceApi = {
       method: 'PATCH', staff: true, body: { rateMinor },
     });
   },
-  member(userId, params) {
-    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}`, params);
+  member(userId, params, signal) {
+    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}`, params, {signal});
   },
   products(userId, params) {
     return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products`, params);

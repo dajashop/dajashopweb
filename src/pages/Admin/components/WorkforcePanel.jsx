@@ -52,6 +52,14 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
+  const [sections, setSections] = useState({});
+  const sectionOpen = name => Boolean(selected && sections[name] === selected.id);
+  const toggleSection = (name, open) => {
+    const memberId = open ? selected.id : null;
+    setSections(previous => previous[name] === memberId ? previous : {...previous, [name]: memberId});
+  };
+  const summaryOpen = sectionOpen('summary');
+  const historyOpen = sectionOpen('activity');
   const [detailLoading, setDetailLoading] = useState(false);
   const [filters, setFilters] = useState({});
   const [resultMember, setResultMember] = useState(null);
@@ -167,24 +175,21 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
       cancelled = true;
     };
   }, [revision, selected]);
+  const detailSection = resultMember ? null : summaryOpen && historyOpen ? 'both' : summaryOpen ? 'summary' : historyOpen ? 'activity' : null;
   useEffect(() => {
-    if (!selected) return;
-    let cancelled = false;
     setDetailError('');
+    if (!selected || !detailSection) {
+      setDetailLoading(false);
+      return;
+    }
+    const controller = new AbortController();
     setDetailLoading(true);
-    workforceApi
-      .member(selected.id, { paged: '1' })
-      .then((value) => {
-        if (!cancelled) setDetail(value);
-      })
-      .catch((err) => {
-        if (!cancelled) setDetailError(err.message || 'Detalji zaposlenog nisu učitani.');
-      })
-      .finally(() => { if (!cancelled) setDetailLoading(false); });
-    return () => {
-      cancelled = true;
-    };
-  }, [selected, revision]);
+    workforceApi.member(selected.id, { paged: '1', section: detailSection }, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setDetail(value); })
+      .catch(err => { if (!controller.signal.aborted) setDetailError(err.message || 'Detalji zaposlenog nisu učitani.'); })
+      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
+    return () => controller.abort();
+  }, [selected, detailSection, revision]);
   const edit = useCallback(async (product) => {
     const request = ++selection.current;
     markBusy(product.id,true);
@@ -286,7 +291,7 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                   key={member.id}
                   className="group rounded-2xl border border-neutral-200 bg-white p-6 text-left shadow-sm transition hover:border-emerald-500 hover:shadow-md focus-visible:outline-emerald-600"
                 >
-                  <button type="button" className="flex w-full items-start gap-3 text-left" onClick={() => { setDetail(null); setDetailError(''); setError(''); setDetailLoading(true); setSelected(member); }}>
+                  <button type="button" className="flex w-full items-start gap-3 text-left" onClick={() => { setDetail(null); setDetailError(''); setError(''); setSections({}); setSelected(member); }}>
                     <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-lg font-bold text-emerald-800">
                       {(member.name || '?')
                         .split(' ')
@@ -350,7 +355,7 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
       ) : (
         <>
 
-          <details hidden={Boolean(resultMember)} className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <details open={sectionOpen('summary')} onToggle={event => toggleSection('summary', event.currentTarget.open)} hidden={Boolean(resultMember)} className="rounded-2xl border border-neutral-200 bg-white p-5">
             <summary className="mb-3 cursor-pointer text-sm font-bold">Ukupni podaci zaposlenog i obračun</summary>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
             <Metric label="Danas" onClick={() => memberDays(worker,0,0)} value={worker.createdToday} />
@@ -426,12 +431,12 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
               {productsError ? <><p role="alert" className="text-red-700">{productsError}</p><button type="button" onClick={retryProducts} className="mt-2 rounded-lg border px-3 py-2">Pokušaj ponovo</button></> : productsLoading ? <span className="sr-only">Učitavanje artikala…</span> : nextOffset !== null ? <button type="button" onClick={loadMoreProducts} className="rounded-lg border px-3 py-2">Učitaj još 30</button> : products.length > 0 ? `Prikazano ${products.length} od ${productTotal}` : ready ? 'Nema artikala za izabrani filter.' : null}
             </div>
           </section>
-          <details hidden={Boolean(resultMember)} className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <details open={sectionOpen('activity')} onToggle={event => toggleSection('activity', event.currentTarget.open)} hidden={Boolean(resultMember)} className="rounded-2xl border border-neutral-200 bg-white p-5">
             <summary className="cursor-pointer font-bold">
               Istorija rada i kontrole · poslednjih 250 događaja
             </summary>
             <div className="mt-4 divide-y divide-neutral-100">
-              {(detail?.activity || []).map((event) => (
+              {historyOpen && (detail?.activity || []).map((event) => (
                 <details key={event.id} className="py-3 text-sm">
                   <summary className="cursor-pointer">
                     {operations[event.operation] || event.operation} ·{' '}

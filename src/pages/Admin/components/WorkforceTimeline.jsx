@@ -1,5 +1,5 @@
 import AdminSkeleton from '../../../components/AdminSkeleton.jsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { workforceApi } from '../../../services/dajaPlatform';
 import { useAuth } from '../../../hooks/useAuth';
 import { useConsent } from '../../../context/ConsentContext';
@@ -34,6 +34,39 @@ function Table({ headings, children }) {
   return <div className="wa-table-scroll"><table><thead><tr>{headings.map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 
+// Coalesce changes arriving during a read into one follow-up. Changing the
+// employee or date cancels the obsolete request and its updates.
+function useReportRead(load, revision) {
+  const refresh = useRef(null);
+  const [result, setResult] = useState({ data: null, error: '', loading: true });
+  useEffect(() => {
+    const controller = new AbortController();
+    let running = false;
+    let pending = false;
+    setResult({ data: null, error: '', loading: true });
+    async function read() {
+      if (running) { pending = true; return; }
+      running = true;
+      try {
+        do {
+          pending = false;
+          setResult(previous => ({ ...previous, loading: true, error: '' }));
+          try {
+            const data = await load(controller.signal);
+            if (!controller.signal.aborted) setResult({ data, loading: false, error: '' });
+          } catch (error) {
+            if (!controller.signal.aborted) setResult(previous => ({ ...previous, loading: false, error: error.message }));
+          }
+        } while (pending && !controller.signal.aborted);
+      } finally { running = false; }
+    }
+    refresh.current = read;
+    return () => { controller.abort(); refresh.current = null; };
+  }, [load]);
+  useEffect(() => { void refresh.current?.(); }, [load, revision]);
+  return { ...result, retry: () => refresh.current?.() };
+}
+
 export default function WorkforceTimeline({ userId, revision, onShowProducts }) {
   const { user } = useAuth();
   const { preferencesAllowed } = useConsent();
@@ -49,14 +82,16 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
   const timelineCard = useRef(null);
   const [drill, setDrill] = useState(null);
   const [group, setGroup] = useState('brands');
-  const [data, setData] = useState(null);
-  const [report, setReport] = useState(null);
-  const [timelineLoading, setTimelineLoading] = useState(true);
-  const [reportLoading, setReportLoading] = useState(true);
-  const loading = timelineLoading || reportLoading;
-  const [errors, setErrors] = useState([]);
-  const [retry, setRetry] = useState(0);
   const firstHour = windowSize === 24 ? 0 : startHour;
+  const readTimeline = useCallback(signal => workforceApi.timeline(userId, date, signal), [userId, date]);
+  const readDashboard = useCallback(signal => workforceApi.dashboard(userId, {date, startHour:firstHour, hours:windowSize}, signal),
+    [userId,date,firstHour,windowSize]);
+  const timeline = useReportRead(readTimeline, revision);
+  const dashboard = useReportRead(readDashboard, revision);
+  const { data, loading: timelineLoading } = timeline;
+  const { data: report, loading: reportLoading } = dashboard;
+  const loading = timelineLoading || reportLoading;
+  const errors = [timeline.error && `Aktivnosti: ${timeline.error}`, dashboard.error && `Statistika i merenja: ${dashboard.error}`].filter(Boolean);
   useEffect(() => {
     let value;
     try { value = JSON.parse(readStoredValue(storageKey, 'preferences') || 'null'); } catch { value = null; }
@@ -65,33 +100,27 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
   const saveLayout = (next) => { setLayout(next); writeStoredValue(storageKey, JSON.stringify(next), 'preferences'); };
   const updateCard = (id, changes) => saveLayout({ ...layout, [id]: { ...layout[id], ...changes } });
   useEffect(() => {
-    let cancelled = false;
-    setTimelineLoading(true); setReportLoading(true); setErrors([]);
-    const failed = (label, error) => { if (!cancelled) setErrors(current => [...current, `${label}: ${error.message}`]); };
-    workforceApi.timeline(userId, date).then(value => { if (!cancelled) setData(value); })
-      .catch(error => failed('Aktivnosti', error)).finally(() => { if (!cancelled) setTimelineLoading(false); });
-    workforceApi.dashboard(userId, { date, startHour: firstHour, hours: windowSize }).then(value => { if (!cancelled) setReport(value); })
-      .catch(error => failed('Statistika i merenja', error)).finally(() => { if (!cancelled) setReportLoading(false); });
-    return () => { cancelled = true; };
-  }, [userId, date, firstHour, windowSize, revision, retry]);
-  useEffect(() => {
-    setData(null); setReport(null); setSelectedHour(null); setDrill(null);
+    setSelectedHour(null); setDrill(null);
   }, [userId,date,firstHour,windowSize]);
   const model = useMemo(() => workforceModel({ entries: data?.entries, report, date, firstHour, hours: windowSize, pause }), [data, report, date, firstHour, windowSize, pause]);
   const measuredMember = drill?.kind === 'measured' ? drill.member : null;
   const otherMemberId = measuredMember?.id !== userId ? measuredMember?.id : null;
-  const [teamTiming, setTeamTiming] = useState(null);
   const [timingRetry, setTimingRetry] = useState(0);
-  const timingRequest = otherMemberId && [otherMemberId,date,firstHour,windowSize,revision,timingRetry].join('/');
+  const timingRequest = otherMemberId && [otherMemberId,date,revision,timingRetry].join('/');
+  const [teamTiming, setTeamTiming] = useState(null);
   useEffect(() => {
     if (!otherMemberId) return;
-    let cancelled = false;
-    workforceApi.dashboard(otherMemberId, {date,startHour:firstHour,hours:windowSize}).then(value => {
-      if (!cancelled) setTeamTiming({request:timingRequest,items:workforceModel({report:value,date,firstHour,hours:windowSize,pause}).measured});
-    }).catch(error => { if (!cancelled) setTeamTiming({request:timingRequest,error:error.message || 'Merenja nisu učitana.'}); });
-    return () => { cancelled = true; };
-  }, [otherMemberId,date,firstHour,windowSize,revision,pause,timingRequest]);
-  const teamResult = timingRequest && teamTiming?.request === timingRequest ? teamTiming : null;
+    const controller = new AbortController();
+    workforceApi.dashboard(otherMemberId, {date,section:'timings'}, controller.signal)
+      .then(report => { if (!controller.signal.aborted) setTeamTiming({request:timingRequest,report}); })
+      .catch(error => { if (!controller.signal.aborted) setTeamTiming({request:timingRequest,error:error.message || 'Merenja nisu učitana.'}); });
+    return () => controller.abort();
+  }, [otherMemberId,date,timingRequest]);
+  const teamResult = useMemo(() => {
+    if (!timingRequest || teamTiming?.request !== timingRequest) return null;
+    if (teamTiming.error) return teamTiming;
+    return {items: workforceModel({report:teamTiming.report,date,firstHour,hours:windowSize,pause}).measured};
+  }, [timingRequest,teamTiming,date,firstHour,windowSize,pause]);
   const visibleEvents = model.periodEntries.filter(entry =>
     (selectedHour == null || workHour(entry.occurredAt) === selectedHour) &&
     (drill?.kind !== 'type' || activityBucket(entry) === drill.index) &&
@@ -214,7 +243,7 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
       <label>Duži razmak<select value={pause} onChange={(event) => setPause(Number(event.target.value))}>{[15, 30, 45, 60].map((value) => <option key={value} value={value}>Preko {value} min</option>)}</select></label>
     </div>
     {editing && <div className="wa-layout-editor"><div className="wa-heading"><h4>Vidljive kartice</h4><button onClick={() => saveLayout(defaults())}>Vrati podrazumevano</button></div><p>Širinu menjaš u zaglavlju kartice. Na telefonu se kartice automatski slažu jedna ispod druge.</p><div>{cards.map(([id, title]) => <label key={id}><input type="checkbox" checked={layout[id].visible} onChange={(event) => updateCard(id, { visible: event.target.checked })} />{title}</label>)}</div>{!preferencesAllowed && <small>Raspored ostaje za ovu posetu. Za pamćenje u pregledaču uključi čuvanje preferencija.</small>}</div>}
-    {errors.length > 0 && <div className="wa-error" role="alert">{errors.map((error) => <p key={error}>{error}</p>)}<button onClick={() => setRetry(retry + 1)}>Pokušaj ponovo</button></div>}
+    {errors.length > 0 && <div className="wa-error" role="alert">{errors.map((error) => <p key={error}>{error}</p>)}<button onClick={() => { if (timeline.error) void timeline.retry(); if (dashboard.error) void dashboard.retry(); }}>Pokušaj ponovo</button></div>}
     {loading && !data && !report && <p className="wa-loading" role="status">Učitavanje grafikona i merenja…</p>}
     <div className="wa-grid">{cards.filter(([id]) => layout[id].visible).map(([id, title]) => <article key={id} ref={id === 'timeline' ? timelineCard : undefined} tabIndex={id === 'timeline' ? -1 : undefined} style={id === 'timeline' ? {scrollMarginTop:'10rem'} : undefined} className={`wa-card wa-span-${layout[id].span}`}><header className="wa-card-header"><div><h4>{title}</h4><small>{notes[id] || period}</small></div>{editing && <div className="wa-card-actions"><select aria-label={`Širina kartice ${title}`} value={layout[id].span} onChange={(event) => updateCard(id, { span: Number(event.target.value) })}><option value={12}>Cela · 1/1</option><option value={6}>Polovina · 1/2</option><option value={4}>Trećina · 1/3</option><option value={8}>Dve trećine · 2/3</option></select><button aria-label={`Sakrij ${title}`} onClick={() => updateCard(id, { visible: false })}>×</button></div>}</header><div className="wa-card-content">{renderCard(id)}</div></article>)}</div>
     {!cards.some(([id]) => layout[id].visible) && <div className="wa-empty">Sve kartice su skrivene. Uključi ih kroz „Uredi raspored“.</div>}
