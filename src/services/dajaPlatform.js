@@ -116,9 +116,15 @@ function ensureStaffCatalogSocket() {
   staffCatalogSocket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ token: `Bearer ${getStaffAccessToken() || ''}` }));
   // A disconnected tab can miss invalidations. Never reuse a snapshot from
   // before the connection changed.
-  staffCatalogSocket.on('connect', () => specificationChoicesCache.clear());
+  staffCatalogSocket.on('connect', () => {
+    specificationChoicesCache.clear();
+    staffCatalogListeners.forEach(listener => listener.onInvalidate?.());
+  });
   staffCatalogSocket.on('disconnect', () => specificationChoicesCache.clear());
-  staffCatalogSocket.on('catalog.listings.updated', applyListingBatch);
+  staffCatalogSocket.on('catalog.listings.updated', event => {
+    applyListingBatch(event);
+    staffCatalogListeners.forEach(listener => listener.onInvalidate?.());
+  });
   staffCatalogSocket.on('product.updated', (event) => {
     staffCatalogListeners.forEach((candidate) => candidate.onEvent(event));
   });
@@ -1280,11 +1286,11 @@ export const ordersApi = {
   },
 };
 
-async function workforceRead(path, query) {
+async function workforceRead(path, query, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45_000);
   try {
-    return await apiRequest(path, { staff: true, query, signal: controller.signal });
+    return await apiRequest(path, { ...options, staff: true, query, signal: controller.signal });
   } catch (error) {
     if (controller.signal.aborted) throw new Error('Učitavanje učinka traje predugo. Pokušaj ponovo.');
     throw error;
@@ -1336,6 +1342,9 @@ export const workforceApi = {
   },
   products(userId, params) {
     return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products`, params);
+  },
+  syncProducts(userId, query, window) {
+    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products/sync`, query, {method:'POST', body:window});
   },
   reviewProduct(productId, status, note) {
     return apiRequest(`/admin/workforce/products/${encodeURIComponent(productId)}/review`, {
@@ -1968,9 +1977,9 @@ export function subscribeCustomerRealtime(onEvent, onError) {
   };
 }
 
-export function subscribeStaffCatalogRealtime(onEvent, onError) {
+export function subscribeStaffCatalogRealtime(onEvent, onError, onInvalidate) {
   if (!REALTIME_ENABLED) return () => {};
-  const listener = { onEvent, onError };
+  const listener = { onEvent, onError, onInvalidate };
   staffCatalogListeners.add(listener);
   ensureStaffCatalogSocket();
 

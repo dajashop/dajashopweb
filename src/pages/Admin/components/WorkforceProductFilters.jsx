@@ -1,6 +1,7 @@
 import { qualityFields, waitingRanges } from '../utils/workforce';
 
 const status = [
+  ['all', 'Svi, uključujući obrisane'],
   ['pending', 'Na proveri'],
   ['changes_requested', 'Na doradi'],
   ['approved', 'Odobreni'],
@@ -163,7 +164,7 @@ export default function WorkforceProductFilters({ filters, onChange, departments
         </Field>
         <Select
           label="Status kontrole"
-          empty="Svi statusi"
+          empty="Svi neobrisani"
           options={status}
           value={filters.status}
           onChange={(v) => set('status', v)}

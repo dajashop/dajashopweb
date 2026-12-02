@@ -1,14 +1,12 @@
-import ProgressiveImage from '../../../components/ui/ProgressiveImage.jsx';
-import AdminSkeleton, { AdminTableSkeleton } from '../../../components/AdminSkeleton.jsx';
-import { useEffect, useRef, useState } from 'react';
+import WorkforceProductRow from './WorkforceProductRow';
+import useWorkforceProducts from '../../../hooks/useWorkforceProducts';
+import './WorkforceProducts.css';
+import AdminSkeleton from '../../../components/AdminSkeleton.jsx';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
-  CheckCircle2,
   Clock3,
-  CircleAlert,
-  Edit3,
-  Eye,
   Users,
 } from 'lucide-react';
 import { adminCatalogApi, workforceApi } from '../../../services/dajaPlatform';
@@ -16,7 +14,7 @@ import WorkforcePricing from './WorkforcePricing';
 import WorkforceTimeline from './WorkforceTimeline';
 import WorkforceProductFilters from './WorkforceProductFilters';
 import { workDate, shiftWorkDate } from '../utils/workforceAnalytics';
-import { qualityKey, rsd } from '../utils/workforce';
+import { rsd } from '../utils/workforce';
 
 const date = (value) =>
   value
@@ -26,14 +24,6 @@ const date = (value) =>
         timeStyle: 'short',
       })
     : 'Još nema unosa';
-const status = (p) =>
-  p.deletedAt
-    ? 'Obrisan'
-    : {
-        approved: 'Odobren',
-        changes_requested: 'Vraćen na doradu',
-        pending: 'Na proveri',
-      }[p.qualityReviewStatus] || 'Na proveri';
 const operations = {
   quality_approved: 'Odobreno za obračun',
   quality_changes_requested: 'Vraćeno na doradu',
@@ -69,18 +59,24 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
   const productHeading = useRef(null);
   const focusProducts = useRef(false);
   const returnPoint = useRef(null);
-  const showProducts = (criteria, member = resultMember || selected) => {
+  const [expectedCount, setExpectedCount] = useState(null);
+  const showProducts = useCallback((criteria, member = resultMember || selected, count = null) => {
     if (!resultMember) returnPoint.current = { element: document.activeElement, y: window.scrollY, filters, fromMembers: !selected };
     focusProducts.current = true;
     if (!selected) setSelected(member);
     setResultMember(member);
-    setProducts([]);
-    setProductsError('');
-    setProductsLoading(true);
-    setFilters({ ...criteria });
-  };
+    const statusCount = {approved:member?.approvedCount,pending:member?.pendingCount,changes_requested:member?.changesRequestedCount,deleted:member?.deletedCount};
+    const allTimeCount = Object.keys(criteria).length === 0 ? member?.createdTotal :
+      criteria.returned ? member?.returnedProductsCount : criteria.completeness === 'incomplete' ? member?.incompleteCount :
+      criteria.payment === 'credited' ? member?.creditedCount : criteria.periodStart ? member?.createdInPeriod :
+      !criteria.from ? statusCount[criteria.status] : null;
+    setExpectedCount(criteria.productId ? 1 : count ?? allTimeCount ?? null);
+    const history = criteria.from || criteria.periodStart || criteria.payment || criteria.returned || criteria.productId || Object.keys(criteria).length === 0;
+    setFilters(history ? {status:'all',...criteria} : {...criteria});
+  },[resultMember,selected,filters]);
   const backToStats = () => {
     setResultMember(null);
+    setExpectedCount(null);
     if (returnPoint.current?.fromMembers) { setSelected(null); setDetail(null); setDetailError(''); }
     setFilters(returnPoint.current?.filters || {});
   };
@@ -97,26 +93,60 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
     }
   }, [resultMember, filters]);
   const today = detail?.summary?.today || workDate(Date.now());
-  const showDays = (start, end) => showProducts({from:shiftWorkDate(today,start),to:shiftWorkDate(today,end)});
+
 
   const memberDays = (member,start,end) => {
     const day = member.today || today;
-    showProducts({from:shiftWorkDate(day,start),to:shiftWorkDate(day,end)},member);
+    const count = start === 0 ? member.createdToday : start === -1 ? member.createdYesterday : member.createdLast7Days;
+    showProducts({from:shiftWorkDate(day,start),to:shiftWorkDate(day,end)},member,count);
   };
   const showLatest = member => showProducts({productId:member.lastProductId},member);
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState(() => new Set());
+  const markBusy = useCallback((id, value) => setBusy(previous => {
+    const next = new Set(previous);
+    if (value) next.add(id); else next.delete(id);
+    return next;
+  }),[]);
   const [revision, setRevision] = useState(0);
   const selection = useRef(0);
-  const [products, setProducts] = useState([]);
-  const [productTotal, setProductTotal] = useState(0);
-  const [nextOffset, setNextOffset] = useState(null);
-  const [productsLoading, setProductsLoading] = useState(false);
-  const [productsError, setProductsError] = useState('');
-  const productVersion = useRef(0);
-  const pageInFlight = useRef(false);
+  const overview = useRef(null);
+  const statsDirty = useRef(false);
+  const statsVisible = useRef(false);
+  const refreshTimer = useRef();
+  const refreshStats = useCallback(() => setRevision(value => value+1),[]);
+  const flushStats = useCallback(() => {
+    if (!statsDirty.current || !statsVisible.current) return;
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      if (statsVisible.current && statsDirty.current) {
+        statsDirty.current = false;
+        refreshStats();
+      }
+    },400);
+  },[refreshStats]);
+  const markStatsDirty = useCallback(() => { statsDirty.current = true; flushStats(); },[flushStats]);
+  const {items:products, total:productTotal, nextOffset, ready, transition, loading:productsLoading,
+    error:productsError, loadMore:loadMoreProducts, retry:retryProducts, changedProduct, refresh:refreshProducts} =
+    useWorkforceProducts(productUserId,filters,markStatsDirty);
+  const refresh = () => { refreshStats(); refreshProducts(); };
+  const refreshRates = () => { refreshStats(); refreshProducts(true); };
   const moreProducts = useRef(null);
-  const loadMoreRef = useRef(null);
-  const refresh = () => setRevision((value) => value + 1);
+  useEffect(() => {
+    const element = overview.current;
+    if (!element || resultMember) return;
+    const observer = new IntersectionObserver(entries => {
+      statsVisible.current = entries.some(entry => entry.isIntersecting);
+      flushStats();
+    });
+    observer.observe(element);
+    return () => { observer.disconnect(); statsVisible.current = false; clearTimeout(refreshTimer.current); };
+  },[selected,resultMember,flushStats]);
+  useEffect(() => {
+    if (!resultMember && selected && statsDirty.current) {
+      statsDirty.current = false;
+      refreshStats();
+    }
+  },[resultMember,selected,refreshStats]);
   useEffect(() => {
     if (selected) { setLoading(false); return; }
     let cancelled = false;
@@ -155,82 +185,46 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
       cancelled = true;
     };
   }, [selected, revision]);
-  const edit = async (product) => {
+  const edit = useCallback(async (product) => {
     const request = ++selection.current;
-    setBusy(product.id);
+    markBusy(product.id,true);
     setError('');
     try {
       const full = await adminCatalogApi.getProduct(product.id);
-      if (selection.current === request) onEditProduct({ product: full, onSuccess: refresh, reviewContext: { product, onReviewed: refresh } });
+      if (selection.current === request) onEditProduct({ product: full, onSuccess: () => changedProduct(product.id), reviewContext: { product, onReviewed: () => changedProduct(product.id) } });
     } catch (err) {
       setError(err.message || 'Artikal nije moguće otvoriti.');
     } finally {
-      if (selection.current === request) setBusy('');
+      markBusy(product.id,false);
     }
-  };
-  const approve = async (product) => {
-    setBusy(product.id);
+  },[onEditProduct,changedProduct,markBusy]);
+  const approve = useCallback(async (product) => {
+    markBusy(product.id,true);
     setError('');
     try {
       await workforceApi.reviewProduct(product.id, 'approved');
-      refresh();
+      changedProduct(product.id);
     } catch (err) {
       setError(err.message || 'Odobrenje nije uspelo.');
     } finally {
-      setBusy('');
+      markBusy(product.id,false);
     }
-  };
+  },[changedProduct,markBusy]);
   const worker =
     detail?.summary || members.find((m) => m.id === selected?.id) || selected;
-  useEffect(() => {
-    const version = ++productVersion.current;
-    setProducts([]); setProductTotal(0); setNextOffset(0); setProductsError('');
-    pageInFlight.current = Boolean(productUserId); setProductsLoading(Boolean(productUserId));
-    if (!productUserId) return undefined;
-    const timer = setTimeout(() => {
-      workforceApi.products(productUserId, { limit: 30, offset: 0, ...filters }).then(page => {
-        if (version !== productVersion.current) return;
-        setProducts(page.items); setProductTotal(page.total); setNextOffset(page.nextOffset);
-      }).catch(error => {
-        if (version === productVersion.current) setProductsError(error.message || 'Artikli nisu učitani.');
-      }).finally(() => {
-        if (version === productVersion.current) { pageInFlight.current = false; setProductsLoading(false); }
-      });
-    }, 250);
-    return () => { clearTimeout(timer); productVersion.current = version + 1; };
-  }, [productUserId, filters, revision]);
   const sortColumn = (sort) => setFilters(current => {
     const ascending = current.sort === sort ? current.direction !== 'asc' : ['name','status'].includes(sort);
     return { ...current, sort, direction: ascending ? 'asc' : 'desc' };
   });
-  const loadMoreProducts = () => {
-    if (!productUserId || pageInFlight.current || nextOffset === null) return;
-    const version = productVersion.current;
-    pageInFlight.current = true; setProductsLoading(true); setProductsError('');
-    workforceApi.products(productUserId, { limit: 30, offset: nextOffset, ...filters }).then(page => {
-      if (version !== productVersion.current) return;
-      if (nextOffset > 0 && !page.items.length) {
-        refresh();
-        return;
-      }
-      setProducts(current => [...new Map([...current,...page.items].map(product => [product.id,product])).values()]);
-      setProductTotal(page.total); setNextOffset(page.nextOffset);
-    }).catch(error => {
-      if (version === productVersion.current) setProductsError(error.message || 'Artikli nisu učitani.');
-    }).finally(() => {
-      if (version === productVersion.current) { pageInFlight.current = false; setProductsLoading(false); }
-    });
-  };
-  loadMoreRef.current = loadMoreProducts;
   useEffect(() => {
     const element = moreProducts.current;
-    if (!element || nextOffset === null || productsLoading || productsError) return undefined;
+    if (!element || nextOffset === null || transition || productsLoading || productsError) return undefined;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) loadMoreRef.current();
+      if (entries.some(entry => entry.isIntersecting)) loadMoreProducts();
     }, { rootMargin: '300px' });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [selected, detail, products.length, nextOffset, productsLoading, productsError]);
+  }, [selected, detail, products.length, nextOffset, transition, productsLoading, productsError, loadMoreProducts]);
   return (
     <div className="space-y-5">
       {!resultMember && <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm">
@@ -246,7 +240,7 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                 focusProducts.current = false;
                 setError('');
                 setDetailError('');
-                setBusy('');
+                setBusy(new Set());
               }}
             >
               <ArrowLeft size={16} /> Svi zaposleni
@@ -274,14 +268,14 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
           {error || detailError}
         </p>
       )}
-      {selected && <div hidden={Boolean(resultMember)} className="space-y-5"><WorkforceTimeline key={`timeline:${selected.id}`} userId={selected.id} revision={revision} onShowProducts={showProducts} />
-      <WorkforcePricing key={`pricing:${selected.id}`} userId={selected.id} departments={departments} brands={brands} onSaved={refresh} /></div>}
+      {selected && !(resultMember && returnPoint.current?.fromMembers) && <div ref={overview} hidden={Boolean(resultMember)} className="space-y-5"><WorkforceTimeline key={`timeline:${selected.id}`} userId={selected.id} revision={revision} onShowProducts={showProducts} />
+      <WorkforcePricing key={`pricing:${selected.id}`} userId={selected.id} departments={departments} brands={brands} onSaved={refreshRates} /></div>}
       {!selected ? (
         <>
           <WorkforcePricing
             departments={departments}
             brands={brands}
-            onSaved={refresh}
+            onSaved={refreshRates}
           />
           {loading && !members.length ? (
             <AdminSkeleton variant="employees" rows={6} label="Učitavanje zaposlenih" />
@@ -353,17 +347,15 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
             </div>
           )}
         </>
-      ) : !detail && !resultMember ? (
-        detailError ? <p role="alert" className="p-8 text-red-600">Detalji nisu učitani. <button onClick={refresh}>Pokušaj ponovo</button></p> : <AdminSkeleton label="Učitavanje artikala i obračuna" />
       ) : (
         <>
 
           <details hidden={Boolean(resultMember)} className="rounded-2xl border border-neutral-200 bg-white p-5">
             <summary className="mb-3 cursor-pointer text-sm font-bold">Ukupni podaci zaposlenog i obračun</summary>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
-            <Metric label="Danas" onClick={() => showDays(0,0)} value={worker.createdToday} />
-            <Metric label="Juče" onClick={() => showDays(-1,-1)} value={worker.createdYesterday} />
-            <Metric label="Poslednjih 7 dana" onClick={() => showDays(-6,0)} value={worker.createdLast7Days ?? '—'} />
+            <Metric label="Danas" onClick={() => memberDays(worker,0,0)} value={worker.createdToday} />
+            <Metric label="Juče" onClick={() => memberDays(worker,-1,-1)} value={worker.createdYesterday} />
+            <Metric label="Poslednjih 7 dana" onClick={() => memberDays(worker,-6,0)} value={worker.createdLast7Days ?? '—'} />
             <Metric label="Ukupno dodatih" onClick={() => showProducts({})} value={worker.createdTotal} />
             <Metric label="Poslednjih 30 dana" onClick={() => showProducts({periodStart:worker.periodStart, periodEnd:worker.periodEnd})} value={worker.createdInPeriod} />
             <Metric label="Odobrenih trenutno" onClick={() => showProducts({status:'approved'})} value={worker.approvedCount} />
@@ -399,14 +391,15 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                   <ArrowLeft size={16} /> {returnPoint.current?.fromMembers ? 'Nazad na zaposlene' : 'Nazad na statistiku'}
                 </button>}
                 <h3 className="font-bold">{resultMember ? `Artikli · ${resultMember.name}` : 'Artikli zaposlenog'} <span aria-live="polite" className="text-neutral-500">
-                  {productsLoading && !products.length ? '(…)' : `(${productTotal})`}
+                  {!ready ? (expectedCount == null ? '(…)' : `(${expectedCount})`) : `(${productTotal})`}
                 </span>
                 </h3>
               </div>
-              <WorkforceProductFilters filters={filters} onChange={setFilters} departments={departments} brands={brands} categories={categories} />
+              <WorkforceProductFilters filters={filters} onChange={value => { setExpectedCount(null); setFilters(value); }} departments={departments} brands={brands} categories={categories} />
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-sm">
+            <div className="wf-products-scroll">
+              <table className="wf-products-table text-left text-sm" data-only-deleted={filters.status === 'deleted' || undefined}>
+                <colgroup>{[23,12,37,14,14].map((width,index) => <col key={index} style={{width:width+'%'}} />)}</colgroup>
                 <thead className="bg-neutral-50 text-xs uppercase text-neutral-500">
                   <tr>
                     {[
@@ -420,160 +413,18 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-neutral-100" aria-busy={productsLoading}>
-                  {productsLoading && !products.length && <AdminTableSkeleton variant="workforce" rows={3} />}
-                  {products.map((product) => (
-                    <tr
-                      key={product.id}
-                      className={
-                        product.deletedAt
-                          ? 'bg-neutral-50 text-neutral-400'
-                          : product.qualityReviewStatus === 'changes_requested'
-                            ? 'bg-amber-50'
-                            : ''
-                      }
-                    >
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <ProgressiveImage
-                            className="h-16 w-16 rounded-xl border border-neutral-100 bg-white object-contain"
-                            src={
-                              product.thumbnailUrl ||
-                              product.primaryImageUrl ||
-                              '/placeholder-watch.svg'
-                            }
-                            alt=""
-                          />
-                          <div>
-                            <strong>{product.name}</strong>
-                            <p className="mt-1 text-xs text-neutral-500">
-                              Šifra: {product.sku || '—'}
-                            </p>
-                            <p className="mt-1 text-xs text-neutral-500">
-                              {[
-                                product.department,
-                                product.brand,
-                                product.category,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap p-4">
-                        <b>
-                          {product.compensationApprovedAt
-                            ? `Obračunato: ${rsd(product.compensationAmountMinor)}`
-                            : `Naknada: ${rsd(product.effectiveRateMinor)}`}
-                        </b>
-                      </td>
-                      <td className="max-w-md p-4">
-                        <button type="button" className="font-semibold hover:underline" onClick={() => showProducts({status:product.deletedAt ? 'deleted' : product.qualityReviewStatus || 'pending'})}>{status(product)}</button>
-                        {filters.returned && <p className="mt-1 text-xs">Broj vraćanja · {product.returnCount}</p>}
-                        {!product.deletedAt && (
-                          <>
-                            {product.qualityChecks?.length ? (
-                              <div className="mt-3 flex flex-wrap gap-1.5">
-                                {product.qualityChecks.map((check) => {
-                                  const field = qualityKey(check);
-                                  const canFilter = Boolean(field);
-                                  const Badge = canFilter ? 'button' : 'span';
-                                  return <Badge
-                                    title={canFilter ? (check.complete ? 'Prikaži artikle sa podatkom · ' : 'Prikaži artikle bez podatka · ') + check.label : undefined}
-                                    onClick={canFilter ? () => showProducts({[check.complete ? 'present' : 'missing']:[field]}) : undefined}
-                                    key={check.label}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-medium ${
-                                      check.complete
-                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                        : 'border-red-200 bg-red-50 text-red-800'
-                                    }`}
-                                  >
-                                    {check.complete ? <CheckCircle2 size={13} /> : <CircleAlert size={13} />}
-                                    {check.label}
-                                  </Badge>;
-                                })}
-                              </div>
-                            ) : (
-                              <ul className="mt-2 space-y-1 text-xs text-amber-800">
-                                {product.qualityMissing?.map((item) => (
-                                  <li key={item}>Nedostaje: {item}</li>
-                                ))}
-                              </ul>
-                            )}
-                            {product.qualityChecks?.length > 0 && !product.qualityMissing?.length && (
-                              <p className="mt-2 text-xs font-medium text-emerald-700">Kompletan artikal — spreman za odobrenje</p>
-                            )}
-                            {product.qualityReviewNote && (
-                              <p className="mt-3 whitespace-pre-wrap break-words rounded-lg border border-amber-200 bg-amber-100/50 p-2 text-xs text-amber-900">
-                                <b>Vaša napomena:</b>{' '}
-                                {product.qualityReviewNote}
-                              </p>
-                            )}
-                          </>
-                        )}
-                      </td>
-                      <td className="p-4 text-xs text-neutral-500">
-                        <p>{date(product.createdAt)}</p>
-                        <p className="mt-2">
-                          Izmena: {date(product.updatedAt)}
-                        </p>
-                      </td>
-                      <td className="p-4">
-                        {!product.deletedAt && (
-                          <div className="flex flex-col items-start gap-2">
-                            <div className="flex gap-2">
-                              <a
-                                href={`/product/${product.slug}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Pogledaj proizvod"
-                                className="rounded-lg border p-2"
-                              >
-                                <Eye size={16} />
-                              </a>
-                              <button
-                                disabled={!!busy}
-                                title="Izmeni proizvod i napiši napomenu"
-                                className="flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
-                                onClick={() => void edit(product)}
-                              >
-                                <Edit3 size={14} /> Izmeni
-                              </button>
-                            </div>
-                            {product.qualityReviewStatus !== 'approved' && (
-                              <button
-                                disabled={!!busy}
-                                title="Odobri jednom za obračun"
-                                className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                                onClick={() => void approve(product)}
-                              >
-                                Odobri za obračun
-                              </button>
-                            )}
-                            <button
-                              disabled={!!busy}
-                              className="text-xs font-semibold text-amber-800"
-                              onClick={() => void edit(product)}
-                            >
-                              Napiši zadatak za doradu
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-neutral-100" aria-busy={productsLoading} inert={transition || undefined}>
+                  {!ready && !productsError && Array.from({length:Math.min(30,expectedCount ?? Math.max(0,(worker?.createdTotal ?? 6) - (worker?.deletedCount || 0)))},(_,i) =>
+                    <WorkforceProductRow key={i} statusFilter={filters.status} returned={filters.returned} />)}
+                  {products.map(product => <WorkforceProductRow key={product.id} product={product} returned={filters.returned}
+                    busy={busy.has(product.id)} onEdit={edit} onApprove={approve} onFilter={showProducts} />)}
                 </tbody>
               </table>
             </div>
-            <div ref={moreProducts} className="p-4 text-center text-sm text-neutral-500" aria-live="polite">
-              {productsLoading ? 'Učitavanje artikala…' : productsError ? <><p role="alert" className="text-red-700">{productsError}</p><button type="button" onClick={loadMoreProducts} className="mt-2 rounded-lg border px-3 py-2">Pokušaj ponovo</button></> : nextOffset !== null ? <button type="button" onClick={loadMoreProducts} className="rounded-lg border px-3 py-2">Učitaj još 30</button> : products.length > 0 ? `Prikazano ${products.length} od ${productTotal}` : null}
+            <div ref={moreProducts} className="flex min-h-[72px] flex-col items-center justify-center gap-1 p-4 text-center text-sm text-neutral-500" aria-live="polite">
+              {transition && !productsError && ready && <span className="text-xs">Primena filtera…</span>}
+              {productsError ? <><p role="alert" className="text-red-700">{productsError}</p><button type="button" onClick={retryProducts} className="mt-2 rounded-lg border px-3 py-2">Pokušaj ponovo</button></> : productsLoading ? <span className="sr-only">Učitavanje artikala…</span> : nextOffset !== null ? <button type="button" onClick={loadMoreProducts} className="rounded-lg border px-3 py-2">Učitaj još 30</button> : products.length > 0 ? `Prikazano ${products.length} od ${productTotal}` : ready ? 'Nema artikala za izabrani filter.' : null}
             </div>
-            {!productsLoading && !productsError && !products.length && (
-              <p className="p-8 text-center text-neutral-500">
-                Nema artikala za izabrani filter.
-              </p>
-            )}
           </section>
           <details hidden={Boolean(resultMember)} className="rounded-2xl border border-neutral-200 bg-white p-5">
             <summary className="cursor-pointer font-bold">
@@ -604,7 +455,7 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                   </pre>
                 </details>
               ))}
-              {!detail?.activity?.length && (
+              {!detailLoading && !detailError && !detail?.activity?.length && (
                 <p className="text-sm text-neutral-500">
                   Nema zabeleženih aktivnosti.
                 </p>

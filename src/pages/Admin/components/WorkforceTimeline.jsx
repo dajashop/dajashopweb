@@ -66,7 +66,7 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
   const updateCard = (id, changes) => saveLayout({ ...layout, [id]: { ...layout[id], ...changes } });
   useEffect(() => {
     let cancelled = false;
-    setTimelineLoading(true); setReportLoading(true); setErrors([]); setData(null); setReport(null); setSelectedHour(null); setDrill(null);
+    setTimelineLoading(true); setReportLoading(true); setErrors([]);
     const failed = (label, error) => { if (!cancelled) setErrors(current => [...current, `${label}: ${error.message}`]); };
     workforceApi.timeline(userId, date).then(value => { if (!cancelled) setData(value); })
       .catch(error => failed('Aktivnosti', error)).finally(() => { if (!cancelled) setTimelineLoading(false); });
@@ -74,6 +74,9 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
       .catch(error => failed('Statistika i merenja', error)).finally(() => { if (!cancelled) setReportLoading(false); });
     return () => { cancelled = true; };
   }, [userId, date, firstHour, windowSize, revision, retry]);
+  useEffect(() => {
+    setData(null); setReport(null); setSelectedHour(null); setDrill(null);
+  }, [userId,date,firstHour,windowSize]);
   const model = useMemo(() => workforceModel({ entries: data?.entries, report, date, firstHour, hours: windowSize, pause }), [data, report, date, firstHour, windowSize, pause]);
   const measuredMember = drill?.kind === 'measured' ? drill.member : null;
   const otherMemberId = measuredMember?.id !== userId ? measuredMember?.id : null;
@@ -109,14 +112,14 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
       timelineCard.current.scrollIntoView({block:'start'});
     }
   }, [drill]);
-  const showPeriod = (extra = {}, member) => onShowProducts({from:date, to:date,
-    ...(windowSize === 24 ? {} : {hourFrom:firstHour, hourTo:firstHour+windowSize-1}), ...extra}, member);
-  const showHour = ({hour}) => {
+  const showPeriod = (extra = {}, member, count = null) => onShowProducts({from:date, to:date,
+    ...(windowSize === 24 ? {} : {hourFrom:firstHour, hourTo:firstHour+windowSize-1}), ...extra}, member, count);
+  const showHour = ({hour,count}) => {
     setSelectedHour(hour); setTab('activity'); setDrill(null);
-    showPeriod({hourFrom:hour, hourTo:hour});
+    showPeriod({hourFrom:hour, hourTo:hour},undefined,count);
   };
-  const showDay = day => onShowProducts({from:day,to:day});
-  const showWaiting = key => onShowProducts({waiting:key,asOf:report?.productStats?.asOf});
+  const showDay = day => onShowProducts({from:day,to:day},undefined,model.history.find(item => item.date === day)?.count);
+  const showWaiting = (key,count) => onShowProducts({waiting:key,asOf:report?.productStats?.asOf},undefined,count);
   const showMeasured = member => showTimeline('items', {
     kind:'measured', member, label: [member?.name,'Potpuna merenja prvog unosa'].filter(Boolean).join(' · ')
   });
@@ -145,44 +148,45 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
   const renderCard = (id) => {
     const reportCard = ['quality','missing','waiting','groups','comparison','calendar','trend','team','timing'].includes(id) || (id === 'timeline' && tab === 'items');
     const pending = id === 'metrics' || id === 'comparison' ? loading : reportCard ? reportLoading : timelineLoading;
-    if (pending) return <AdminSkeleton rows={2} />;
+    const hasData = id === 'metrics' || id === 'comparison' ? data && report : reportCard ? report : data;
+    if (pending && !hasData) return <AdminSkeleton rows={2} />;
     if ((reportCard && !report) || (!reportCard && !data) || (id === 'comparison' && !data)) return <div className="wa-empty">Podaci nisu učitani. Pokušaj ponovo.</div>;
     switch (id) {
       case 'metrics': return <div className="wa-metrics">
-        <Metric label="Dodati artikli" onClick={() => showPeriod()} value={data ? model.periodCreations.length : '—'} note="Izabrani period" />
+        <Metric label="Dodati artikli" onClick={() => showPeriod({},undefined,model.periodCreations.length)} value={data ? model.periodCreations.length : '—'} note="Izabrani period" />
         <Metric label="Aktivno po artiklu" onClick={report ? () => showMeasured() : undefined} value={workMinutes(model.activeAverage)} note={`${model.measured.length} potpunih merenja`} />
         <Metric label="Ukupno po artiklu" onClick={report ? () => showMeasured() : undefined} value={workMinutes(model.elapsedAverage)} note="Uključuje neaktivnost" />
         <Metric label="Najbolji sat" onClick={model.peak?.count ? () => showHour(model.peak) : undefined} value={data && model.peak?.count ? `${model.peak.label} · ${model.peak.count}` : '—'} note="Broj dodatih artikala" />
       </div>;
       case 'hourly': return <ColumnChart values={model.hourly} selected={selectedHour} onSelect={showHour} />;
-      case 'types': return <DonutChart values={model.types} onTotal={() => showTimeline('activity',{kind:'all',label:'Sve aktivnosti u periodu'})} onSelect={(item,index) => index === 0 ? showPeriod() : showTimeline('activity',{kind:'type',index,label:item.label})} />;
-      case 'growth': return <LineChart area onSelect={(_,index) => showPeriod({hourFrom:firstHour,hourTo:firstHour+index})} series={[{ label: 'Ukupno dodatih artikala', values: model.growth }]} />;
+      case 'types': return <DonutChart values={model.types} onTotal={() => showTimeline('activity',{kind:'all',label:'Sve aktivnosti u periodu'})} onSelect={(item,index) => index === 0 ? showPeriod({},undefined,item.count) : showTimeline('activity',{kind:'type',index,label:item.label})} />;
+      case 'growth': return <LineChart area onSelect={(_,index) => showPeriod({hourFrom:firstHour,hourTo:firstHour+index},undefined,model.growth[index].value)} series={[{ label: 'Ukupno dodatih artikala', values: model.growth }]} />;
       case 'timing': return <><LineChart onSelect={(_, index) => { const item = model.measured[index]; onShowProducts({productId:item.productId,productName:item.productName}); }} unit="min" emptyText="Još nema potpunih merenja vremena za ovaj period." series={[
         { label: 'Ukupno vreme', color: '#64748b', values: model.measured.map((item) => ({ label: item.productName, value: Number(item.elapsedSeconds) / 60 })) },
         { label: 'Aktivno vreme', values: model.measured.map((item) => ({ label: item.productName, value: Number(item.activeSeconds) / 60 })) }
       ]} /><details className="wa-info"><summary>Kako se meri vreme?</summary><p>Ukupno vreme ide od otvaranja unosa do završetka čuvanja. Aktivno vreme pauzira kada prozor nije fokusiran ili posle 5 minuta bez interakcije. Stariji artikli nemaju ovo merenje. Nepotpune i nezavršene sesije nisu u proseku.</p></details></>;
       case 'rhythm': return <><ColumnChart values={model.histogram} onSelect={(item,index) => showTimeline('activity',{kind:'gap',index,label:'Razmak · ' + item.label})} /><div className="wa-inline-stats"><button type="button" className="wa-value-link" onClick={() => showGaps()}>Prosek <b>{workMinutes(model.gapAverage)}</b></button><button type="button" className="wa-value-link" onClick={() => showGaps()}>Medijana <b>{workMinutes(model.gapMedian)}</b></button></div><small className="wa-footnote">Razmaci između čuvanja, ne trajanje izrade. Prosek i medijana bez razmaka preko {pause} min.</small></>;
       case 'peak': return <HorizontalChart values={[...model.hourly].filter((item) => item.count).sort((a, b) => b.count - a.count).slice(0, 5)} onSelect={showHour} />;
-      case 'quality': return <DonutChart values={model.quality} onTotal={() => onShowProducts({})} onSelect={(item,index) => onShowProducts({status:item.key || ['approved','pending','changes_requested','deleted'][index]})} />;
-      case 'comparison': return report ? <><ColumnChart onSelect={(_,index) => index === 0 ? showPeriod() : showPeriod({from:shiftWorkDate(date,index === 1 ? -1 : -7),to:shiftWorkDate(date,-1)})} values={[{ label: 'Izabrani dan', count: model.periodCreations.length }, { label: 'Prethodni dan', count: model.previous, color: '#64748b' }, { label: 'Prosek 7 dana', hint:'Prikaži sve unose iz sedam dana koji čine prosek', count: model.weekAverage, color: '#8b7fb8' }]} /><small className="wa-footnote">Isti sati svakog dana; prosek uključuje i dane bez unosa. Razlika prema juče: {workNumber(model.periodCreations.length - model.previous)} artikala.</small></> : <div className="wa-empty">Poređenje nije učitano.</div>;
+      case 'quality': return <DonutChart values={model.quality} onTotal={() => onShowProducts({},undefined,model.quality.reduce((sum,row) => sum + Number(row.count),0))} onSelect={(item,index) => onShowProducts({status:item.key || ['approved','pending','changes_requested','deleted'][index]},undefined,item.count)} />;
+      case 'comparison': return report ? <><ColumnChart onSelect={(_,index) => index === 0 ? showPeriod({},undefined,model.periodCreations.length) : showPeriod({from:shiftWorkDate(date,index === 1 ? -1 : -7),to:shiftWorkDate(date,-1)},undefined,index === 1 ? model.previous : Math.round(model.weekAverage*7))} values={[{ label: 'Izabrani dan', count: model.periodCreations.length }, { label: 'Prethodni dan', count: model.previous, color: '#64748b' }, { label: 'Prosek 7 dana', hint:'Prikaži sve unose iz sedam dana koji čine prosek', count: model.weekAverage, color: '#8b7fb8' }]} /><small className="wa-footnote">Isti sati svakog dana; prosek uključuje i dane bez unosa. Razlika prema juče: {workNumber(model.periodCreations.length - model.previous)} artikala.</small></> : <div className="wa-empty">Poređenje nije učitano.</div>;
       case 'calendar': return <Heatmap values={model.history} onSelect={showDay} />;
       case 'missing': return <HorizontalChart values={model.missing} onSelect={item => {
         const key = qualityKey(item);
-        if (key) onShowProducts({missing:[key]});
+        if (key) onShowProducts({missing:[key]},undefined,item.count);
       }} />;
-      case 'waiting': return <><HorizontalChart values={model.waiting} onSelect={(item,index) => showWaiting(item.key || waitingRanges[index][0])} />{model.unknownWaiting > 0 && <button className="wa-footnote" onClick={() => showWaiting('unknown')}>Bez datuma vraćanja · {model.unknownWaiting} artikala</button>}</>;
-      case 'groups': return <><div className="wa-tabs"><button aria-pressed={group === 'brands'} onClick={() => setGroup('brands')}>Brendovi</button><button aria-pressed={group === 'departments'} onClick={() => setGroup('departments')}>Odeljenja</button></div><HorizontalChart values={model[group]} onSelect={item => showPeriod({[group === 'brands' ? 'brand' : 'department']:item.label})} /></>;
+      case 'waiting': return <><HorizontalChart values={model.waiting} onSelect={(item,index) => showWaiting(item.key || waitingRanges[index][0],item.count)} />{model.unknownWaiting > 0 && <button className="wa-footnote" onClick={() => showWaiting('unknown',model.unknownWaiting)}>Bez datuma vraćanja · {model.unknownWaiting} artikala</button>}</>;
+      case 'groups': return <><div className="wa-tabs"><button aria-pressed={group === 'brands'} onClick={() => setGroup('brands')}>Brendovi</button><button aria-pressed={group === 'departments'} onClick={() => setGroup('departments')}>Odeljenja</button></div><HorizontalChart values={model[group]} onSelect={item => showPeriod({[group === 'brands' ? 'brand' : 'department']:item.label},undefined,item.count)} /></>;
       case 'trend': return <LineChart onSelect={point => showDay(point.date)} series={[{ label: 'Artikli po danu', values: model.history.slice(-30).map((item) => ({ label: item.date.slice(5), date:item.date, value: item.count })) }]} />;
       case 'strip': return <ActivityStrip entries={model.periodEntries} gaps={model.gaps} firstHour={firstHour} hours={windowSize} pause={pause} onSelect={showEvent} />;
       case 'team': return <><Table headings={['Zaposleni', 'Dodato', 'Odobreno sada', 'Na doradi sada', 'Aktivno / artikal', 'Ukupno / artikal', 'Izmereni unosi']}>
         {(report?.team || []).map(member => {
           const value = (content,open) => <button type="button" className="wa-value-link" onClick={open}>{content}</button>;
-          const products = () => showPeriod({},member);
+          const products = () => showPeriod({},member,member.count);
           const timings = () => showMeasured(member);
           return <tr key={member.id} className={member.id === userId ? 'wa-highlight' : ''}>
             <td>{value(member.name,products)}</td><td>{value(member.count,products)}</td>
-            <td>{value(<>{member.approved} <small>{member.count ? `${workNumber(member.approved / member.count * 100)}% unosa` : '—'}</small></>,() => showPeriod({status:'approved'},member))}</td>
-            <td>{value(member.returned,() => showPeriod({status:'changes_requested'},member))}</td>
+            <td>{value(<>{member.approved} <small>{member.count ? `${workNumber(member.approved / member.count * 100)}% unosa` : '—'}</small></>,() => showPeriod({status:'approved'},member,member.approved))}</td>
+            <td>{value(member.returned,() => showPeriod({status:'changes_requested'},member,member.returned))}</td>
             <td>{value(workMinutes(member.activeSeconds),timings)}</td><td>{value(workMinutes(member.elapsedSeconds),timings)}</td><td>{value(member.measured,timings)}</td>
           </tr>;
         })}
@@ -211,7 +215,7 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
     </div>
     {editing && <div className="wa-layout-editor"><div className="wa-heading"><h4>Vidljive kartice</h4><button onClick={() => saveLayout(defaults())}>Vrati podrazumevano</button></div><p>Širinu menjaš u zaglavlju kartice. Na telefonu se kartice automatski slažu jedna ispod druge.</p><div>{cards.map(([id, title]) => <label key={id}><input type="checkbox" checked={layout[id].visible} onChange={(event) => updateCard(id, { visible: event.target.checked })} />{title}</label>)}</div>{!preferencesAllowed && <small>Raspored ostaje za ovu posetu. Za pamćenje u pregledaču uključi čuvanje preferencija.</small>}</div>}
     {errors.length > 0 && <div className="wa-error" role="alert">{errors.map((error) => <p key={error}>{error}</p>)}<button onClick={() => setRetry(retry + 1)}>Pokušaj ponovo</button></div>}
-    {loading && <p className="wa-loading" role="status">Učitavanje grafikona i merenja…</p>}
+    {loading && !data && !report && <p className="wa-loading" role="status">Učitavanje grafikona i merenja…</p>}
     <div className="wa-grid">{cards.filter(([id]) => layout[id].visible).map(([id, title]) => <article key={id} ref={id === 'timeline' ? timelineCard : undefined} tabIndex={id === 'timeline' ? -1 : undefined} style={id === 'timeline' ? {scrollMarginTop:'10rem'} : undefined} className={`wa-card wa-span-${layout[id].span}`}><header className="wa-card-header"><div><h4>{title}</h4><small>{notes[id] || period}</small></div>{editing && <div className="wa-card-actions"><select aria-label={`Širina kartice ${title}`} value={layout[id].span} onChange={(event) => updateCard(id, { span: Number(event.target.value) })}><option value={12}>Cela · 1/1</option><option value={6}>Polovina · 1/2</option><option value={4}>Trećina · 1/3</option><option value={8}>Dve trećine · 2/3</option></select><button aria-label={`Sakrij ${title}`} onClick={() => updateCard(id, { visible: false })}>×</button></div>}</header><div className="wa-card-content">{renderCard(id)}</div></article>)}</div>
     {!cards.some(([id]) => layout[id].visible) && <div className="wa-empty">Sve kartice su skrivene. Uključi ih kroz „Uredi raspored“.</div>}
   </section>;

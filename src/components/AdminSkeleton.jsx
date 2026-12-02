@@ -24,13 +24,6 @@ export function AdminDashboardSkeleton() {
 }
 
 export function AdminTableSkeleton({ columns = 7, rows = 6, variant = 'text' }) {
-  if (variant === 'workforce') return Array.from({ length: rows }, (_, i) => <tr key={`loading-${i}`} aria-hidden="true">
-    <td className="p-4"><div className="flex items-center gap-3"><div className="admin-skeleton__block h-16 w-16 shrink-0 rounded-xl" /><div className="w-40"><div className="admin-skeleton__block admin-skeleton__line" /><div className="admin-skeleton__block admin-skeleton__short" /></div></div></td>
-    <td className="p-4"><div className="admin-skeleton__block h-4 w-32" /></td>
-    <td className="p-4"><div className="admin-skeleton__block h-4 w-24 mb-3" /><div className="flex flex-wrap gap-1 w-80">{Array.from({length:13}, (_, j) => <div className="admin-skeleton__block h-6 w-20 rounded-full" key={j} />)}</div></td>
-    <td className="p-4"><div className="admin-skeleton__block admin-skeleton__line" /><div className="admin-skeleton__block admin-skeleton__short" /></td>
-    <td className="p-4"><div className="admin-skeleton__block h-8 w-28 mb-2 rounded-full" /><div className="admin-skeleton__block h-8 w-36 rounded-full" /></td>
-  </tr>);
   return Array.from({ length: rows }, (_, i) => <tr key={`loading-${i}`} aria-hidden="true">
     {Array.from({ length: columns }, (_, j) => <td key={j} className="p-4">{variant === 'products' && j === 0 ? <div className="admin-skeleton__block admin-skeleton__avatar" /> : variant === 'products' && j === columns - 1 ? <div className="admin-skeleton__actions"><div className="admin-skeleton__block admin-skeleton__action" /><div className="admin-skeleton__block admin-skeleton__action" /></div> : <div className={`admin-skeleton__cell${variant === 'products' && [1, 6].includes(j) ? ' admin-skeleton__cell--wide' : ''}`}><div className="admin-skeleton__block admin-skeleton__line" />{variant === 'products' && [1, 6].includes(j) && <div className="admin-skeleton__block admin-skeleton__short" />}</div>}</td>)}
   </tr>);

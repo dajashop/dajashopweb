@@ -1,0 +1,55 @@
+.wf-products-scroll {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+.wf-products-table {
+  width: 100%;
+  min-width: 1120px;
+  table-layout: fixed;
+  --wf-row-height: 158px;
+}
+.wf-product-row {
+  height: var(--wf-row-height);
+}
+.wf-products-table[data-only-deleted] .wf-product-row {
+  --wf-row-height: 100px;
+}
+.wf-cell {
+  max-height: calc(var(--wf-row-height) - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.wf-products-table .wf-cell img {
+  flex-shrink: 0;
+}
+.wf-products-table td:nth-child(2) {
+  white-space: normal;
+}
+@container (max-width: 1390px) {
+  .wf-products-table {
+    --wf-row-height: 188px;
+  }
+}
+@container (max-width: 1190px) {
+  .wf-products-table {
+    --wf-row-height: 218px;
+  }
+}
+.wf-product-placeholder :is(strong, p, b, a, button, .wf-photo-placeholder) {
+  background: #e5e7eb;
+  border-color: transparent;
+  color: transparent;
+  border-radius: 6px;
+  animation: admin-skeleton-pulse 1.5s ease-in-out infinite;
+}
+.wf-product-placeholder p {
+  width: fit-content;
+}
+.wf-product-placeholder svg {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-product-placeholder :is(strong, p, b, a, button, .wf-photo-placeholder) {
+    animation: none;
+  }
+}
