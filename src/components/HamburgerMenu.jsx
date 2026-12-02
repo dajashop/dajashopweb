@@ -1,3 +1,4 @@
+import { visibleAdminRefresh } from '../services/visibleAdminRefresh';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 /**
  * @file src/components/HamburgerMenu.jsx
@@ -78,16 +79,15 @@ export default function HamburgerMenu({
     }
 
     let cancelled = false;
-    const refreshUnread = () => {
+    const refreshUnread = async () => {
       // The staff session is created immediately after customer login. Until
       // then there is nothing to load, and using a customer token here causes
       // a misleading 401 in the browser console.
       if (!getStaffAccessToken()) return;
-      ordersApi
-        .adminList()
-        .then((orders) => {
+      await ordersApi
+        .unreadCount()
+        .then((nextUnreadOrders) => {
           if (!cancelled) {
-            const nextUnreadOrders = orders.filter((order) => !order.isRead).length;
             setUnreadOrders(nextUnreadOrders);
             onUnreadOrdersChange?.(nextUnreadOrders);
           }
@@ -97,14 +97,22 @@ export default function HamburgerMenu({
         });
     };
 
-    refreshUnread();
+    const batch = visibleAdminRefresh(refreshUnread);
+    let dirty = true;
+    const resume = () => { if (document.hidden) dirty = true; else if (dirty) { dirty = false; batch.schedule(0); } };
+    const change = () => { dirty = document.hidden; batch.schedule(); };
     const unsubscribe = subscribeRealtime(
-      ['orders.created', 'orders.updated'],
-      refreshUnread,
+      ['orders.created', 'orders.updated','orders.list.updated'], change, undefined, connected => {
+        if (connected) { dirty = true; resume(); }
+      },
     );
+    batch.schedule(0);
+    document.addEventListener('visibilitychange', resume);
 
     return () => {
       cancelled = true;
+      batch.stop();
+      document.removeEventListener('visibilitychange', resume);
       unsubscribe?.();
     };
   }, [isAdmin, onUnreadOrdersChange]);

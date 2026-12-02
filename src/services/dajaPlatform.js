@@ -1,3 +1,4 @@
+import { visibleAdminRefresh } from './visibleAdminRefresh.js';
 import { handleCatalogInvalidation } from './catalogResourceCache.js';
 import { requestPhoneCode, confirmPhoneCode } from './phoneVerification.js';
 import {
@@ -106,8 +107,20 @@ function applyListingBatch(event) {
   handleCatalogInvalidation({ scope: 'listings', changes, productKeys, cardKeys, batchId: JSON.stringify([event.serverTime, changes, productKeys, cardKeys]) });
 }
 
+// A transport connection can open before asynchronous staff authentication
+// joins the organization rooms. Reconcile once the server confirms membership.
+function onStaffReady(socket, callback) {
+  let fallback;
+  socket.on('connect', () => {
+    clearTimeout(fallback);
+    fallback = setTimeout(callback, 3000);
+  });
+  socket.on('staff.ready', () => { clearTimeout(fallback); callback(); });
+  socket.on('disconnect', () => clearTimeout(fallback));
+}
+
 function ensureStaffCatalogSocket() {
-  if (staffCatalogSocket || staffCatalogListeners.size === 0) return;
+  if (document.hidden || staffCatalogSocket || staffCatalogListeners.size === 0) return;
   const token = getStaffAccessToken();
   if (!token) {
     const error = new Error('Staff token nije dostupan za real-time vezu.');
@@ -117,15 +130,18 @@ function ensureStaffCatalogSocket() {
   staffCatalogSocket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ token: `Bearer ${getStaffAccessToken() || ''}` }));
   // A disconnected tab can miss invalidations. Never reuse a snapshot from
   // before the connection changed.
-  staffCatalogSocket.on('connect', () => {
+  onStaffReady(staffCatalogSocket, () => {
     specificationChoicesCache.clear();
-    staffCatalogListeners.forEach(listener => listener.onInvalidate?.());
+    staffCatalogListeners.forEach(listener => listener.onInvalidate?.('connect'));
   });
   staffCatalogSocket.on('disconnect', () => specificationChoicesCache.clear());
   staffCatalogSocket.on('catalog.listings.updated', event => {
     applyListingBatch(event);
-    staffCatalogListeners.forEach(listener => listener.onInvalidate?.());
+    staffCatalogListeners.forEach(listener => listener.onInvalidate?.('listings'));
   });
+  for (const channel of ['admin.lookup.updated','admin.catalog.updated','supplier.state.updated','supplier.queue.updated']) {
+    staffCatalogSocket.on(channel, event => staffCatalogListeners.forEach(listener => listener.onEvent(event)));
+  }
   staffCatalogSocket.on('product.updated', (event) => {
     staffCatalogListeners.forEach((candidate) => candidate.onEvent(event));
   });
@@ -766,6 +782,9 @@ export const adminCatalogApi = {
       signal: signal ?? AbortSignal.timeout(25_000),
     });
   },
+  supplierVersions(signal) {
+    return apiRequest('/supplier-links/versions', {staff: true, signal}).then(data => data.versions);
+  },
   async supplierProviders(signal) {
     return apiRequest('/supplier-links/providers', { staff: true, signal });
   },
@@ -994,6 +1013,18 @@ export const catalogAuditApi = {
   },
 };
 
+let lookupRequest;
+function lookupVersions() {
+  const generation = staffCatalogGeneration;
+  if (lookupRequest?.generation === generation) return lookupRequest.promise;
+  const entry = {generation};
+  lookupRequest = entry;
+  entry.promise = apiRequest('/admin/catalog/lookup-versions', {staff: true}).finally(() => {
+    if (lookupRequest === entry) lookupRequest = null;
+  });
+  return entry.promise;
+}
+
 export function createCollectionService(collectionName) {
   const endpoint = collectionEndpoint(collectionName);
   const subscribers = new Set();
@@ -1001,7 +1032,10 @@ export function createCollectionService(collectionName) {
   let stopRealtime = null;
   let inFlight = null;
   let snapshotGeneration = -1;
-  let refreshQueued = false;
+  let batch;
+  let resume;
+  let revision;
+
   const notify = (items) => {
     cachedItems = items;
     snapshotGeneration = staffCatalogGeneration;
@@ -1011,7 +1045,6 @@ export function createCollectionService(collectionName) {
     const generation = staffCatalogGeneration;
     if (inFlight?.generation === generation) return inFlight.promise;
     const entry = { generation, promise: null };
-    refreshQueued = false;
     entry.promise = (async () => {
       try {
         const data = await apiRequest(endpoint, { staff: true });
@@ -1022,12 +1055,7 @@ export function createCollectionService(collectionName) {
         if (generation === staffCatalogGeneration) subscribers.forEach(subscriber => subscriber.onError?.(error));
         throw error;
       } finally {
-        if (inFlight === entry) {
-          inFlight = null;
-          if (refreshQueued && subscribers.size && generation === staffCatalogGeneration) {
-            void refresh().catch(() => {});
-          }
-        }
+        if (inFlight === entry) inFlight = null;
       }
     })();
     inFlight = entry;
@@ -1040,13 +1068,31 @@ export function createCollectionService(collectionName) {
   };
   const startRealtime = () => {
     if (stopRealtime) return;
+    let dirty = false;
+    const currentBatch = visibleAdminRefresh(async () => {
+      const generation = staffCatalogGeneration;
+      dirty = false;
+      const versions = await lookupVersions().catch(() => null);
+      if (generation !== staffCatalogGeneration || batch !== currentBatch || !subscribers.size) return;
+      if (document.hidden) { dirty = true; return; }
+      const next = versions ? versions[collectionName] ?? '0' : null;
+      if (next !== null && revision === next && snapshotGeneration === generation) return;
+      try {
+        await refreshAfterWrite();
+        if (generation === staffCatalogGeneration) revision = next;
+      } catch { dirty = true; }
+    });
+    batch = currentBatch;
+    resume = () => { if (!document.hidden && (dirty || snapshotGeneration !== staffCatalogGeneration)) batch.schedule(0); };
+    document.addEventListener('visibilitychange', resume);
     stopRealtime = subscribeStaffCatalogRealtime((event) => {
       const collections = event?.data?.collections ?? event?.collections;
-      if (event?.event === 'catalog.taxonomy.updated' && Array.isArray(collections) && collections.includes(collectionName)) {
-        if (inFlight?.generation === staffCatalogGeneration) refreshQueued = true;
-        else void refresh().catch(() => {});
+      if (event?.event === 'admin.lookup.updated' && (!event.data?.collection || event.data.collection === collectionName) ||
+          event?.event === 'catalog.taxonomy.updated' && Array.isArray(collections) && collections.includes(collectionName)) {
+        dirty = true;
+        batch.schedule();
       }
-    });
+    }, undefined, reason => { if (reason === 'connect') { dirty = true; batch.schedule(0); } });
   };
   return {
     async list() {
@@ -1061,10 +1107,12 @@ export function createCollectionService(collectionName) {
       subscribers.add(subscriber);
       startRealtime();
       if (snapshotGeneration === staffCatalogGeneration) onData(cachedItems);
-      void refresh().catch(() => {});
+      batch.schedule(0);
       return () => {
         subscribers.delete(subscriber);
         if (subscribers.size === 0 && stopRealtime) {
+          document.removeEventListener('visibilitychange', resume);
+          batch.stop();
           stopRealtime();
           stopRealtime = null;
         }
@@ -1252,6 +1300,12 @@ export const ordersApi = {
     const data = await apiRequest('/orders/me');
     return toArrayPayload(data).map(normalizeOrder);
   },
+  listVersion(suppliers, signal) {
+    return apiRequest('/admin/orders/list-version', {staff:true, query:{suppliers:suppliers ? '1':'0'}, signal}).then(data => data.version);
+  },
+  unreadCount(signal) {
+    return apiRequest('/admin/orders/unread-count', {staff: true, signal}).then(data => data.count);
+  },
   async adminList(signal) {
     const data = await apiRequest('/admin/orders', { staff: true, signal });
     return toArrayPayload(data).map(normalizeOrder);
@@ -1318,8 +1372,8 @@ export const workforceApi = {
   savePricing(rule) {
     return apiRequest('/admin/workforce-pricing', { staff: true, method: 'PUT', body: rule });
   },
-  list(params = {}) {
-    return workforceRead('/admin/workforce', params);
+  list(params = {}, signal) {
+    return workforceRead('/admin/workforce', params, {signal});
   },
   me() {
     return apiRequest('/admin/my-workforce', { staff: true });
@@ -1340,11 +1394,11 @@ export const workforceApi = {
   member(userId, params, signal) {
     return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}`, params, {signal});
   },
-  products(userId, params) {
-    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products`, params);
+  products(userId, params, signal) {
+    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products`, params, {signal});
   },
-  syncProducts(userId, query, window) {
-    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products/sync`, query, {method:'POST', body:window});
+  syncProducts(userId, query, window, signal) {
+    return workforceRead(`/admin/workforce/${encodeURIComponent(userId)}/products/sync`, query, {method:'POST', body:window, signal});
   },
   reviewProduct(productId, status, note) {
     return apiRequest(`/admin/workforce/products/${encodeURIComponent(productId)}/review`, {
@@ -1938,6 +1992,7 @@ export function subscribeRealtime(channels, onEvent, onError, onConnection) {
   };
 
   const connect = () => {
+    if (document.hidden || socket) return;
     const token = getStaffAccessToken();
     if (!token) {
       onError?.(new Error('Staff token nije dostupan za real-time vezu.'));
@@ -1946,12 +2001,14 @@ export function subscribeRealtime(channels, onEvent, onError, onConnection) {
     socket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ token: `Bearer ${getStaffAccessToken() || ''}` }));
     channels.forEach((channel) => socket.on(channel, onEvent));
     if (onConnection) {
-      socket.on('connect', () => onConnection(true));
+      onStaffReady(socket, () => onConnection(true));
       socket.on('disconnect', () => onConnection(false));
     }
     socket.on('connect_error', onError || (() => {}));
   };
 
+  const visibility = () => document.hidden ? disconnect() : connect();
+  document.addEventListener('visibilitychange', visibility);
   connect();
   const unsubscribeToken = onStaffAccessTokenChange(() => {
     disconnect();
@@ -1960,6 +2017,7 @@ export function subscribeRealtime(channels, onEvent, onError, onConnection) {
 
   return () => {
     unsubscribeToken();
+    document.removeEventListener('visibilitychange', visibility);
     disconnect();
   };
 }
@@ -1977,17 +2035,24 @@ export function subscribeCustomerRealtime(onEvent, onError) {
   };
 }
 
+function staffCatalogVisibility() {
+  if (!document.hidden) return ensureStaffCatalogSocket();
+  staffCatalogSocket?.close();
+  staffCatalogSocket = null;
+}
 export function subscribeStaffCatalogRealtime(onEvent, onError, onInvalidate) {
   if (!REALTIME_ENABLED) return () => {};
   const listener = { onEvent, onError, onInvalidate };
+  if (!staffCatalogListeners.size) document.addEventListener('visibilitychange', staffCatalogVisibility);
   staffCatalogListeners.add(listener);
   ensureStaffCatalogSocket();
 
   return () => {
     staffCatalogListeners.delete(listener);
-    if (staffCatalogListeners.size === 0 && staffCatalogSocket) {
+    if (!staffCatalogListeners.size) {
+      document.removeEventListener('visibilitychange', staffCatalogVisibility);
       specificationChoicesCache.clear();
-      staffCatalogSocket.close();
+      staffCatalogSocket?.close();
       staffCatalogSocket = null;
     }
   };

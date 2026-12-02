@@ -1,3 +1,4 @@
+import { visibleAdminRefresh } from '../services/visibleAdminRefresh';
 import ProgressiveImage from './ui/ProgressiveImage.jsx';
 import AdminSkeleton from './AdminSkeleton.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -35,12 +36,16 @@ export default function VariantGroupsPanel({ onDirtyChange }) {
       catch (err) { if (mounted) setError(err.message); }
       finally { if (mounted) setLoading(false); }
     };
-    void load();
+    let dirty = true;
+    const batch = visibleAdminRefresh(async () => { dirty = false; await load(); });
+    const change = (delay = 15_000) => { dirty = true; batch.schedule(delay); };
+    const resume = () => { if (dirty && !document.hidden) batch.schedule(0); };
     const stop = subscribeStaffCatalogRealtime(event => {
-      if (['catalog.variant-groups.updated', 'product.updated'].includes(event.event)) void load();
-    });
-    window.addEventListener('focus', load);
-    return () => { mounted = false; stop(); window.removeEventListener('focus', load); };
+      if (['catalog.variant-groups.updated','product.updated'].includes(event.event)) change();
+    }, undefined, reason => { if (reason === 'connect') change(0); });
+    change(0);
+    document.addEventListener('visibilitychange', resume);
+    return () => { mounted = false; batch.stop(); stop(); document.removeEventListener('visibilitychange', resume); };
   }, []);
   useEffect(() => {
     if (!dirty) return undefined;

@@ -1,3 +1,4 @@
+import { onceVisible } from '../../../services/visibleAdminRefresh';
 import WorkforceProductRow from './WorkforceProductRow';
 import useWorkforceProducts from '../../../hooks/useWorkforceProducts';
 import './WorkforceProducts.css';
@@ -123,10 +124,10 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
   const refreshTimer = useRef();
   const refreshStats = useCallback(() => setRevision(value => value+1),[]);
   const flushStats = useCallback(() => {
-    if (!statsDirty.current || !statsVisible.current) return;
+    if (document.hidden || !statsDirty.current || !statsVisible.current) return;
     clearTimeout(refreshTimer.current);
     refreshTimer.current = setTimeout(() => {
-      if (statsVisible.current && statsDirty.current) {
+      if (!document.hidden && statsVisible.current && statsDirty.current) {
         statsDirty.current = false;
         refreshStats();
       }
@@ -147,10 +148,11 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
       flushStats();
     });
     observer.observe(element);
-    return () => { observer.disconnect(); statsVisible.current = false; clearTimeout(refreshTimer.current); };
+    document.addEventListener('visibilitychange', flushStats);
+    return () => { document.removeEventListener('visibilitychange', flushStats); observer.disconnect(); statsVisible.current = false; clearTimeout(refreshTimer.current); };
   },[selected,resultMember,flushStats]);
   useEffect(() => {
-    if (!resultMember && selected && statsDirty.current) {
+    if (!document.hidden && !resultMember && selected && statsDirty.current) {
       statsDirty.current = false;
       refreshStats();
     }
@@ -160,8 +162,9 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
     let cancelled = false;
     setLoading(true);
     setError('');
-    workforceApi
-      .list()
+    const controller = new AbortController();
+    const cancel = onceVisible(() => workforceApi
+      .list({}, controller.signal)
       .then((rows) => {
         if (!cancelled) setMembers(rows);
       })
@@ -170,9 +173,11 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
-      });
+      }));
     return () => {
       cancelled = true;
+      cancel();
+      controller.abort();
     };
   }, [revision, selected]);
   const detailSection = resultMember ? null : summaryOpen && historyOpen ? 'both' : summaryOpen ? 'summary' : historyOpen ? 'activity' : null;
@@ -184,11 +189,11 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
     }
     const controller = new AbortController();
     setDetailLoading(true);
-    workforceApi.member(selected.id, { paged: '1', section: detailSection }, controller.signal)
+    const cancel = onceVisible(() => workforceApi.member(selected.id, { paged: '1', section: detailSection }, controller.signal)
       .then(value => { if (!controller.signal.aborted) setDetail(value); })
       .catch(err => { if (!controller.signal.aborted) setDetailError(err.message || 'Detalji zaposlenog nisu učitani.'); })
-      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
-    return () => controller.abort();
+      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); }));
+    return () => { cancel(); controller.abort(); };
   }, [selected, detailSection, revision]);
   const edit = useCallback(async (product) => {
     const request = ++selection.current;

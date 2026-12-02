@@ -98,8 +98,10 @@ export default function useWorkTiming({ product, draft, reviewContext }) {
     const interact = () => { if (!terminal) { settle(); lastInput = Date.now(); } };
     const focusChanged = () => {
       if (terminal) return;
+      const nextFocus = document.hasFocus() && !document.hidden;
+      if (nextFocus === focused) return;
       settle();
-      focused = document.hasFocus() && document.visibilityState === 'visible';
+      focused = nextFocus;
       flush();
     };
     controller.current = {
@@ -117,10 +119,14 @@ export default function useWorkTiming({ product, draft, reviewContext }) {
       }
     };
     // Queue replay is independent of the product save operation.
-    flush();
-    const timer = window.setInterval(() => { if (!terminal) flush(); else void drain(key); }, 30_000);
+    if (!document.hidden) flush();
+    const heartbeat = () => {
+      if (document.hidden) return;
+      if (!terminal) flush(); else void drain(key);
+    };
+    const timer = window.setInterval(heartbeat, 30_000);
     const pageHide = () => { if (!terminal) flush('open', undefined, undefined, true); };
-    const online = () => { if (!terminal) flush(); else void drain(key); };
+    const online = heartbeat;
     window.addEventListener('focus', focusChanged);
     window.addEventListener('blur', focusChanged);
     window.addEventListener('pagehide', pageHide);

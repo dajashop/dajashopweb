@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { visibleAdminRefresh } from '../services/visibleAdminRefresh';
 import { subscribeStaffCatalogRealtime, workforceApi } from '../services/dajaPlatform';
 
 const PAGE = 30;
@@ -21,7 +22,7 @@ export default function useWorkforceProducts(userId, filters, onChange) {
     }
     let disposed = false;
     let running = false;
-    let timer;
+    let controller;
     let loaded = false;
     let rows = [];
     let total = 0;
@@ -41,14 +42,12 @@ export default function useWorkforceProducts(userId, filters, onChange) {
       transition: true,
     }));
 
-    const schedule = () => {
-      if (disposed || running || !loaded || timer != null) return;
-      timer = setTimeout(() => run('sync'), 100);
-    };
+    const batch = visibleAdminRefresh(() => run(loaded ? 'sync' : 'first'));
     async function run(kind) {
-      if (disposed || running) return;
-      clearTimeout(timer);
-      timer = null;
+      if (disposed || document.hidden) return;
+      if (running) { pending = true; return; }
+      controller = new AbortController();
+      const {signal} = controller;
       running = true;
       failed = null;
       const hadPending = pending;
@@ -70,8 +69,8 @@ export default function useWorkforceProducts(userId, filters, onChange) {
               .slice(offset, offset + limit)
               .filter((row) => row.rowVersion && !dirty.has(row.id))
               .map((row) => ({ id: row.id, version: row.rowVersion }));
-            const page = await workforceApi.syncProducts(userId, query, { offset, limit, known });
-            if (disposed) return;
+            const page = await workforceApi.syncProducts(userId, query, { offset, limit, known }, signal);
+            if (disposed || signal.aborted) return;
             if (page.total != null) count = page.total;
             for (const row of page.items) previous.set(row.id, row);
             for (const id of page.order) next.push(previous.get(id));
@@ -80,8 +79,8 @@ export default function useWorkforceProducts(userId, filters, onChange) {
           items = [...new Map(next.map((row) => [row.id, row])).values()];
         } else {
           const offset = kind === 'more' ? nextOffset : 0;
-          const page = await workforceApi.products(userId, { ...query, limit: PAGE, offset });
-          if (disposed) return;
+          const page = await workforceApi.products(userId, { ...query, limit: PAGE, offset }, signal);
+          if (disposed || signal.aborted) return;
           items =
             kind === 'more'
               ? [...new Map([...rows, ...page.items].map((row) => [row.id, row])).values()]
@@ -118,35 +117,41 @@ export default function useWorkforceProducts(userId, filters, onChange) {
       } catch (error) {
         if (disposed) return;
         for (const id of dirty) changed.add(id);
+        if (signal.aborted) { pending = true; return; }
         failed = kind;
         publish({ loading: false, error: error.message || 'Artikli nisu učitani.' });
       } finally {
+        if (signal.aborted) for (const id of dirty) changed.add(id);
         running = false;
-        if (pending && !failed) schedule();
+        if (pending && !failed && !disposed && !document.hidden) batch.schedule();
       }
     }
-    const invalidate = (id, slug) => {
+    const invalidate = (id, slug, delay = 15_000) => {
       if (!id && slug) id = rows.find((row) => row.slug === slug)?.id;
       if (id) changed.add(id);
       pending = true;
-      schedule();
+      batch.schedule(delay);
     };
     active.current = {
       invalidate,
+      visibility: () => {
+        if (document.hidden) { controller?.abort(); return; }
+        invalidate(undefined, undefined, 0);
+      },
       retry: () => run(failed || (loaded ? 'sync' : 'first')),
       more: () => {
         if (loaded && nextOffset !== null && !failed) run('more');
       },
       refresh: (refreshRates) => {
         if (refreshRates) for (const row of rows) changed.add(row.id);
-        if (loaded) invalidate();
-        else if (!running) run('first');
+        invalidate(undefined, undefined, 0);
       },
     };
-    timer = setTimeout(() => run('first'), query.search ? 250 : 0);
+    batch.schedule(query.search ? 250 : 0);
     return () => {
       disposed = true;
-      clearTimeout(timer);
+      controller?.abort();
+      batch.stop();
       active.current = null;
     };
   }, [userId, query, onChange]);
@@ -157,16 +162,16 @@ export default function useWorkforceProducts(userId, filters, onChange) {
       const id = detail?.product?.id || detail?.id;
       if (id || detail?.slug) active.current?.invalidate(id, detail?.slug);
     };
-    const wake = () => {
-      if (document.visibilityState === 'visible') active.current?.invalidate();
-    };
+    const wake = () => active.current?.visibility();
     const stop = subscribeStaffCatalogRealtime(
       (event) => {
         if (event?.event === 'product.updated')
           active.current?.invalidate(event.data?.productId, event.data?.slug);
+        else if (event?.event === 'admin.catalog.updated' || event?.event === 'supplier.state.updated')
+          active.current?.invalidate();
       },
       undefined,
-      wake,
+      reason => reason === 'connect' ? wake() : active.current?.invalidate(),
     );
     window.addEventListener('online', wake);
     document.addEventListener('visibilitychange', wake);

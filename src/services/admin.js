@@ -1,83 +1,71 @@
+import { visibleAdminRefresh } from './visibleAdminRefresh';
 import {
   adminCatalogApi,
   createCollectionService,
   mediaApi,
   ordersApi,
   subscribeRealtime,
+  subscribeStaffCatalogRealtime,
 } from './dajaPlatform';
 
 export const ordersService = {
   subscribe(onData, onError, query, pages) {
     let cancelled = false;
-    let connected = false;
-    let refreshAgain = false;
     let inFlight;
-    let timer;
-
-    async function load() {
-      clearTimeout(timer);
-      if (cancelled || document.hidden) return;
-      if (inFlight) {
-        refreshAgain = true;
-        return;
-      }
-      refreshAgain = false;
+    let dirty = true;
+    let pendingSupplier = false;
+    let lastVersion;
+    const batch = visibleAdminRefresh(async () => {
+      if (cancelled || !dirty) return;
+      dirty = false;
       const controller = new AbortController();
       inFlight = controller;
       const timeout = setTimeout(() => controller.abort(), 20_000);
       try {
+        const version = await ordersApi.listVersion(pendingSupplier, controller.signal).catch(() => null);
+        if (controller.signal.aborted || cancelled || document.hidden) return;
+        if (version && version === lastVersion) return;
         const items = new Map();
         let nextCursor = null;
         for (let page = 0; page < pages; page += 1) {
           const result = await ordersApi.adminPage({ ...query, cursor: nextCursor }, controller.signal);
+          if (controller.signal.aborted || cancelled) return;
           for (const item of result.items) items.set(item.docId, item);
           nextCursor = result.nextCursor;
           if (!nextCursor) break;
         }
-        if (!cancelled) onData({ items: [...items.values()], nextCursor });
+        const list = [...items.values()];
+        pendingSupplier = list.some(order => order.supplierChecks?.some(check => !check.checkedAt));
+        lastVersion = version;
+        onData({ items: list, nextCursor });
       } catch (error) {
-        if (!cancelled) onError?.(error);
+        if (!cancelled && !document.hidden) { onError?.(error); change(); }
       } finally {
         clearTimeout(timeout);
         inFlight = undefined;
-        if (!cancelled && !document.hidden) {
-          if (refreshAgain) {
-            refreshAgain = false;
-            void load();
-          } else {
-            timer = setTimeout(load, connected ? 120_000 : 30_000);
-          }
-        }
       }
-    }
-    const onChange = () => {
-      if (cancelled || document.hidden) return;
-      if (inFlight) {
-        refreshAgain = true;
-        return;
-      }
-      clearTimeout(timer);
-      timer = setTimeout(load, 250);
-    };
+    });
+    function change(delay = 15_000) { dirty = true; batch.schedule(delay); }
     const wake = () => {
-      clearTimeout(timer);
-      if (!document.hidden) void load();
+      if (document.hidden && inFlight) { dirty = true; inFlight.abort(); }
+      if (!document.hidden && dirty) batch.schedule(0);
     };
     const stopRealtime = subscribeRealtime(
-      ['orders.created', 'orders.updated'], onChange, onError, ready => {
-        connected = ready;
-        wake();
-      },
+      ['orders.created', 'orders.updated', 'orders.list.updated','orders.details.updated'],
+      () => change(), onError, ready => { if (ready) change(0); },
     );
-    void load();
+    const stopSupplier = subscribeStaffCatalogRealtime(event => {
+      if (pendingSupplier && event?.event === 'supplier.queue.updated') change();
+    });
+    change(0);
     document.addEventListener('visibilitychange', wake);
-
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      batch.stop();
       inFlight?.abort();
       document.removeEventListener('visibilitychange', wake);
-      stopRealtime?.();
+      stopSupplier();
+      stopRealtime();
     };
   },
   updateStatus: ordersApi.updateStatus,

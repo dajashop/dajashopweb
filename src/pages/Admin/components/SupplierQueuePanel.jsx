@@ -17,7 +17,8 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react';
-import { adminCatalogApi } from '../../../services/dajaPlatform';
+import { visibleAdminRefresh } from '../../../services/visibleAdminRefresh';
+import { adminCatalogApi, subscribeStaffCatalogRealtime } from '../../../services/dajaPlatform';
 
 const NAMES = {
   ekka: 'Ekka',
@@ -372,77 +373,81 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     setSelected([]);
   }, [provider, status, search, brandId, departmentId, stock, visibility, alternative, attention, sort, direction]);
   const loadController = useRef(null);
-  const load = useCallback(async () => {
+  const refreshPending = useRef(true);
+  const snapshots = useRef({});
+  const load = useCallback(async (force = true) => {
+    if (document.hidden) { refreshPending.current = true; return; }
+    refreshPending.current = false;
     loadController.current?.abort();
     const controller = new AbortController();
     loadController.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 25_000);
     const request = ++serial.current;
-    const receive = async (key, promise, apply) => {
+    const versions = await adminCatalogApi.supplierVersions(controller.signal).catch(() => null);
+    const receive = async (key, read, apply) => {
+      if (document.hidden || request !== serial.current) { refreshPending.current = true; return; }
+      if (controller.signal.aborted) {
+        setLoadErrors(current => ({...current,[key]: 'Učitavanje je trajalo predugo. Pokušaj ponovo.'}));
+        return;
+      }
+      const stamp = versions && JSON.stringify([versions[key],key === 'links' ? filters : key === 'statistics' ? [provider,period] : null]);
+      if (!force && stamp && snapshots.current[key] === stamp) return;
       try {
-        const value = await promise;
+        const value = await read();
         if (request !== serial.current) return;
         apply(value);
+        snapshots.current[key] = stamp;
         setReady(current => ({ ...current, [key]: true }));
         setLoadErrors(current => ({ ...current, [key]: '' }));
       } catch (error) {
+        if (request === serial.current) delete snapshots.current[key];
         if (request === serial.current) setLoadErrors(current => ({ ...current, [key]: error.message || 'Podaci nisu dostupni.' }));
       }
     };
     try {
       await Promise.allSettled([
-        receive('providers', adminCatalogApi.supplierProviders(controller.signal), value => setProviders(value.items)),
-        receive('links', adminCatalogApi.supplierLinks(filters, false, controller.signal), value => {
+        receive('providers', () => adminCatalogApi.supplierProviders(controller.signal), value => setProviders(value.items)),
+        receive('links', () => adminCatalogApi.supplierLinks(filters, false, controller.signal), value => {
           setLinks(value);
           setLoaded(true);
           if (filters.status && value.facets && !value.facets.status.includes(filters.status)) {
             setStatus(current => current === filters.status ? '' : current);
           }
         }),
-        receive('statistics', adminCatalogApi.supplierStatistics(provider, period, controller.signal), setStatistics),
-        receive('timeline', adminCatalogApi.supplierTimeline(controller.signal), setTimeline),
+        receive('statistics', () => adminCatalogApi.supplierStatistics(provider, period, controller.signal), setStatistics),
+        receive('timeline', () => adminCatalogApi.supplierTimeline(controller.signal), setTimeline),
       ]);
     } finally {
       window.clearTimeout(timeout);
       if (loadController.current === controller) loadController.current = null;
     }
   }, [filters, provider, period]);
-  const pending =
-    providers.some((p) => p.probeRequestedAt) ||
-    links.items.some((l) => l.status === 'checking');
-  const refreshDelay = useRef(45_000);
-  refreshDelay.current = busy || pending ? 10_000 : 45_000;
   useEffect(() => {
-    let stopped = false;
-    let running = false;
-    let timer;
-    const refresh = async () => {
-      window.clearTimeout(timer);
-      if (stopped || running || document.visibilityState !== 'visible') return;
-      if (loadController.current) {
-        timer = window.setTimeout(refresh, refreshDelay.current);
-        return;
-      }
-      running = true;
-      try {
-        await load();
-      } finally {
-        running = false;
-        if (!stopped && !document.hidden) timer = window.setTimeout(refresh, refreshDelay.current);
-      }
-    };
-    void refresh();
-    document.addEventListener('visibilitychange', refresh);
+    const batch = visibleAdminRefresh(async () => {
+      if (!refreshPending.current) return;
+      if (loadController.current) batch.schedule(1000);
+      else await load(false);
+    });
+    function invalidate(delay = 15_000) {
+      refreshPending.current = true;
+      batch.schedule(delay);
+    }
+    const resume = () => { if (!document.hidden && refreshPending.current) batch.schedule(0); };
+    const stop = subscribeStaffCatalogRealtime(event => {
+      if (['supplier.state.updated','supplier.queue.updated','admin.catalog.updated','admin.lookup.updated'].includes(event?.event)) invalidate();
+    }, undefined, reason => { if (reason === 'connect') invalidate(0); });
+    invalidate(0);
+    document.addEventListener('visibilitychange', resume);
     return () => {
-      stopped = true;
+      batch.stop();
+      stop();
       ++serial.current;
       loadController.current?.abort();
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('visibilitychange', resume);
     };
   }, [load]);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 1000);
     return () => clearInterval(timer);
   }, []);
   const actionInFlight = useRef(false);

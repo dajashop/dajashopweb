@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
-import { adminCatalogApi, subscribePublicCatalogRealtime, subscribeStaffCatalogRealtime } from '../services/dajaPlatform';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
+import { visibleAdminRefresh, onPageVisibility, pageVisible } from '../services/visibleAdminRefresh';
+import { adminCatalogApi, subscribeStaffCatalogRealtime } from '../services/dajaPlatform';
 
 const supplierFields = [
   'url', 'status', 'stockStatus', 'priceAmount', 'priceCurrency', 'lastCheckedAt',
@@ -89,6 +90,7 @@ function applySupplierChanges(view, states) {
 }
 
 export default function useAdminCatalogProducts({ search, fields, productsVisible, loadComplete, completeVisible, contributor, enabled }) {
+  const visible = useSyncExternalStore(onPageVisibility, pageVisible, () => true);
   const cache = useRef(new Map());
   const [, render] = useReducer(value => value + 1, 0);
   const full = useMemo(() => getView(cache.current, '', ''), []);
@@ -118,7 +120,7 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
     return true;
   }, []);
   const loadPage = useCallback(async (view, size, foreground = true) => {
-    if (view.pageLoading || (view.ready && !view.next)) return;
+    if (document.hidden || view.pageLoading || (view.ready && !view.next)) return;
     view.request?.abort();
     const controller = new AbortController();
     view.request = controller;
@@ -159,15 +161,17 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
     }
   }, [contributor, clearUnauthorized]);
 
-  const sync = useCallback(async (view, withSuppliers) => {
-    if (view.request || !view.ready || !view.cursor) return;
+  const sync = useCallback(async (view, withSuppliers, withProducts = true) => {
+    if (document.hidden || !view.ready || !view.cursor) return;
+    if (view.request) return 1500;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 20_000);
     view.request = controller;
     let changed = false;
     let more = false;
+    let deferred = false;
     try {
-      for (let page = 0; page < 4; page += 1) {
+      for (let page = 0; withProducts && !document.hidden && page < 4; page += 1) {
         const cursor = view.cursor;
         const delta = await adminCatalogApi.productChanges({
           cursor, search: view.search, fields: view.fields, signal: controller.signal,
@@ -175,10 +179,11 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
         if (controller.signal.aborted) return;
         changed = merge(view, delta.items, delta.removedIds, contributor) || changed;
         view.cursor = delta.nextCursor;
+        deferred = delta.pendingChanges === true;
         more = delta.hasMore && (cursor.xid !== view.cursor.xid || cursor.id !== view.cursor.id);
         if (!more) break;
       }
-      if (withSuppliers && Number.isSafeInteger(view.supplierRevision)) {
+      if (!document.hidden && withSuppliers && Number.isSafeInteger(view.supplierRevision)) {
         const revision = view.supplierRevision;
         const delta = await adminCatalogApi.supplierStates(revision, 200, { includeLegacy: true, signal: controller.signal });
         if (controller.signal.aborted) return;
@@ -190,7 +195,7 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
       }
     } catch (error) {
       // Only an authorization failure discards the visible snapshot.
-      if (view.request === controller) clearUnauthorized(error);
+      if (view.request === controller && !clearUnauthorized(error)) deferred = true;
       more = false;
     } finally {
       window.clearTimeout(timeout);
@@ -199,7 +204,7 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
         if (changed) render();
       }
     }
-    return more;
+    return more ? 750 : deferred ? 15_000 : 0;
   }, [contributor, clearUnauthorized]);
 
   useEffect(() => () => {
@@ -211,39 +216,45 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
     }
   }, []);
 
+  const selectedBusy = selected.pageLoading;
   const fullNext = full.next;
   const fullBusy = full.pageLoading;
   const fullError = full.error;
   useEffect(() => {
-    if (enabled && productsVisible && !selected.ready && !selected.error) void loadPage(selected, visiblePageSize);
-  }, [enabled, productsVisible, selected, loadPage]);
+    if (visible && enabled && productsVisible && !selectedBusy && !selected.ready && !selected.error) void loadPage(selected, visiblePageSize);
+  }, [visible, enabled, productsVisible, selected, selectedBusy, loadPage]);
   useEffect(() => {
-    if (enabled && loadComplete && !fullError && !fullBusy && (!full.ready || fullNext)) void loadPage(full, 100, false);
-  }, [enabled, loadComplete, full, fullNext, fullBusy, fullError, loadPage]);
+    if (visible && enabled && loadComplete && !fullError && !fullBusy && (!full.ready || fullNext)) void loadPage(full, 100, false);
+  }, [visible, enabled, loadComplete, full, fullNext, fullBusy, fullError, loadPage]);
 
   const ready = selected.ready;
   const fullReady = full.ready;
   useEffect(() => {
     if (!enabled || (!productsVisible && !completeVisible)) return;
-    let stopped = false;
-    let running = false;
-    let timer;
+    let productsDirty = false;
+    let suppliersDirty = false;
     const views = new Set([...(productsVisible ? [selected] : []), ...(completeVisible ? [full] : [])]);
-    const check = async () => {
-      if (stopped || running || document.visibilityState !== 'visible') return;
-      running = true;
-      const more = await Promise.all([...views].map(view => sync(view, productsVisible && view === selected)));
-      running = false;
-      if (stopped) return;
-      const checking = productsVisible && selected.items.some(product =>
-        ['supplier', 'bultime', 'linkel', 'milano', 'timezone', 'qandq'].some(prefix => product[prefix + 'Status'] === 'checking'));
-      timer = window.setTimeout(check, more.some(Boolean) ? 750 : checking ? 10_000 : 30_000);
-    };
+    const batch = visibleAdminRefresh(async () => {
+      const products = productsDirty;
+      const suppliers = suppliersDirty;
+      productsDirty = suppliersDirty = false;
+      const delays = await Promise.all([...views].map(view => {
+        const withSuppliers = suppliers && productsVisible && view === selected;
+        return products || withSuppliers ? sync(view, withSuppliers, products) : 0;
+      }));
+      const retry = delays.filter(Boolean);
+      if (retry.length) queue(products, suppliers, Math.min(...retry));
+    });
+    function queue(products, suppliers, delay = 15_000) {
+      productsDirty ||= products;
+      suppliersDirty ||= suppliers;
+      batch.schedule(delay);
+    }
     const wake = () => {
-      if (running || document.visibilityState !== 'visible') return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(check, 500);
+      if (!document.hidden) queue(true, true, 0);
+      else for (const view of cache.current.values()) view.request?.abort();
     };
+    const supplierChange = () => queue(false, true);
     const onLocalChange = ({ detail }) => {
       if (!detail?.staff) return;
       let changed = false;
@@ -259,28 +270,22 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
         }
       }
       if (changed) render();
-      wake();
+      queue(true, false);
     };
     const unsubscribeStaff = subscribeStaffCatalogRealtime(event => {
-      if (event?.event === 'product.updated' || event?.event === 'catalog.taxonomy.updated') wake();
-    });
-    const unsubscribePublic = contributor ? subscribePublicCatalogRealtime(event => {
-      if (event?.event === 'product.updated') wake();
-    }) : undefined;
+      if (['admin.catalog.updated','product.updated','catalog.taxonomy.updated','catalog.variant-groups.updated'].includes(event?.event)) queue(true, false);
+      if (event?.event === 'supplier.state.updated') supplierChange();
+    }, undefined, reason => reason === 'connect' ? wake() : queue(true, false));
     window.addEventListener('daja:products-changed', onLocalChange);
-    window.addEventListener('daja:supplier-refresh', wake);
-    window.addEventListener('focus', wake);
+    window.addEventListener('daja:supplier-refresh', supplierChange);
     window.addEventListener('online', wake);
     document.addEventListener('visibilitychange', wake);
     wake();
     return () => {
-      stopped = true;
-      window.clearTimeout(timer);
+      batch.stop();
       unsubscribeStaff();
-      unsubscribePublic?.();
       window.removeEventListener('daja:products-changed', onLocalChange);
-      window.removeEventListener('daja:supplier-refresh', wake);
-      window.removeEventListener('focus', wake);
+      window.removeEventListener('daja:supplier-refresh', supplierChange);
       window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', wake);
     };

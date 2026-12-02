@@ -14,9 +14,12 @@ export default function MediaWorkerSettings({ canManage }) {
   useEffect(() => {
     let active = true;
     let timer;
+    let running = false;
     async function refresh() {
+      clearTimeout(timer);
+      if (!active || running || document.hidden) return;
+      running = true;
       try {
-        if (document.visibilityState !== 'visible') return;
         const next = await mediaProcessingApi.worker();
         if (!active) return;
         setStatus(next);
@@ -24,11 +27,13 @@ export default function MediaWorkerSettings({ canManage }) {
       } catch {
         if (active) setOffline(true);
       } finally {
-        if (active) timer = setTimeout(refresh, 30_000);
+        running = false;
+        if (active && !document.hidden) timer = setTimeout(refresh, 30_000);
       }
     }
     void refresh();
-    return () => { active = false; clearTimeout(timer); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => { active = false; clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
   }, []);
   const profile = draft ?? status?.profile;
   const update = (key, name, value) =>

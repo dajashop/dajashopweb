@@ -1,3 +1,4 @@
+import { onceVisible } from '../../../services/visibleAdminRefresh';
 import AdminSkeleton from '../../../components/AdminSkeleton.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { workforceApi } from '../../../services/dajaPlatform';
@@ -45,7 +46,7 @@ function useReportRead(load, revision) {
     let pending = false;
     setResult({ data: null, error: '', loading: true });
     async function read() {
-      if (running) { pending = true; return; }
+      if (running || document.hidden) { pending = true; return; }
       running = true;
       try {
         do {
@@ -57,11 +58,13 @@ function useReportRead(load, revision) {
           } catch (error) {
             if (!controller.signal.aborted) setResult(previous => ({ ...previous, loading: false, error: error.message }));
           }
-        } while (pending && !controller.signal.aborted);
+        } while (pending && !document.hidden && !controller.signal.aborted);
       } finally { running = false; }
     }
+    const resume = () => { if (!document.hidden && pending && !running) void read(); };
+    document.addEventListener('visibilitychange', resume);
     refresh.current = read;
-    return () => { controller.abort(); refresh.current = null; };
+    return () => { document.removeEventListener('visibilitychange', resume); controller.abort(); refresh.current = null; };
   }, [load]);
   useEffect(() => { void refresh.current?.(); }, [load, revision]);
   return { ...result, retry: () => refresh.current?.() };
@@ -111,10 +114,10 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
   useEffect(() => {
     if (!otherMemberId) return;
     const controller = new AbortController();
-    workforceApi.dashboard(otherMemberId, {date,section:'timings'}, controller.signal)
+    const cancel = onceVisible(() => workforceApi.dashboard(otherMemberId, {date,section:'timings'}, controller.signal)
       .then(report => { if (!controller.signal.aborted) setTeamTiming({request:timingRequest,report}); })
-      .catch(error => { if (!controller.signal.aborted) setTeamTiming({request:timingRequest,error:error.message || 'Merenja nisu učitana.'}); });
-    return () => controller.abort();
+      .catch(error => { if (!controller.signal.aborted) setTeamTiming({request:timingRequest,error:error.message || 'Merenja nisu učitana.'}); }));
+    return () => { cancel(); controller.abort(); };
   }, [otherMemberId,date,timingRequest]);
   const teamResult = useMemo(() => {
     if (!timingRequest || teamTiming?.request !== timingRequest) return null;
