@@ -6,6 +6,7 @@ const status = [
   ['approved', 'Odobreni'],
   ['deleted', 'Obrisani'],
 ];
+const qualityModes = [['missing','Nedostaje'],['present','Popunjeno']];
 const payment = [
   ['credited', 'Obračunata'],
   ['uncredited', 'Neobračunata'],
@@ -83,8 +84,14 @@ export default function WorkforceProductFilters({ filters, onChange, departments
     onChange(next);
   };
   const missing = filters.missing || [];
-  const toggleMissing = (key) =>
-    set('missing', missing.includes(key) ? missing.filter((item) => item !== key) : [...missing, key]);
+  const present = filters.present || [];
+  const setQuality = (key, mode) => {
+    const without = (keys) => keys.filter(item => item !== key);
+    onChange({...filters,
+      missing: mode === 'missing' ? [...without(missing),key] : without(missing),
+      present: mode === 'present' ? [...without(present),key] : without(present)
+    });
+  };
   const facets = {
     department: ['Odeljenje', departments],
     brand: ['Brend', brands],
@@ -107,7 +114,9 @@ export default function WorkforceProductFilters({ filters, onChange, departments
   if (filters.status) chip('status', labelFor(status, filters.status));
   if (filters.completeness) chip('completeness', labelFor(completeness, filters.completeness));
   for (const key of missing)
-    chip('missing-' + key, 'Nedostaje · ' + labelFor(qualityFields, key), () => toggleMissing(key));
+    chip('missing-' + key, 'Nedostaje · ' + labelFor(qualityFields, key), () => setQuality(key, ''));
+  for (const key of present)
+    chip('present-' + key, 'Popunjeno · ' + labelFor(qualityFields, key), () => setQuality(key, ''));
   for (const [key, [label]] of Object.entries(facets))
     if (filters[key]) chip(key, label + ' · ' + filters[key]);
   if (filters.payment) chip('payment', 'Naknada · ' + labelFor(payment, filters.payment));
@@ -271,17 +280,11 @@ export default function WorkforceProductFilters({ filters, onChange, departments
           />
         </div>
         <fieldset className="mt-4">
-          <legend className="text-xs font-semibold text-neutral-600">Nedostaju svi označeni podaci</legend>
-          <div className="my-2 flex flex-wrap gap-2">
-            {qualityFields.map(([key, label]) => (
-              <label
-                key={key}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 px-2 py-1 text-xs"
-              >
-                <input type="checkbox" checked={missing.includes(key)} onChange={() => toggleMissing(key)} />
-                {label}
-              </label>
-            ))}
+          <legend className="text-xs font-semibold text-neutral-600">Podaci na artiklu</legend>
+          <div className="my-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {qualityFields.map(([key,label]) => <Select key={key} label={label} empty="Svi"
+              value={missing.includes(key) ? 'missing' : present.includes(key) ? 'present' : ''}
+              options={qualityModes} onChange={mode => setQuality(key,mode)} />)}
           </div>
         </fieldset>
       </details>

@@ -42,12 +42,12 @@ export function ColumnChart({ values, onSelect, selected }) {
   return <div className="wa-columns" role="group" aria-label="Broj artikala po periodu">
     {values.map((item, index) => {
       const content = <><b>{workNumber(item.count)}</b><span className="wa-column-track"><i style={{ height: `${Math.max(1, Number(item.count) / max * 100)}%`, background: item.color || palette[0] }} /></span><small>{item.label}</small></>;
-      const title = `${item.label}: ${workNumber(item.count)}`;
-      return onSelect ? <button key={index} title={title} className={`wa-column ${selected != null && selected === item.hour ? 'is-selected' : ''}`} aria-pressed={selected != null && selected === item.hour} onClick={() => onSelect(item, index)}>{content}</button> : <div key={index} title={title} className="wa-column">{content}</div>;
+      const title = item.hint || `${item.label} · ${workNumber(item.count)}`;
+      return onSelect ? <button key={index} title={title} className={`wa-column ${selected != null && selected === item.hour ? 'is-selected' : ''}`} aria-pressed={item.hour == null ? undefined : selected === item.hour} onClick={() => onSelect(item, index)}>{content}</button> : <div key={index} title={title} className="wa-column">{content}</div>;
     })}
   </div>;
 }
-export function DonutChart({ values, onSelect }) {
+export function DonutChart({ values, onSelect, onTotal }) {
   const total = values.reduce((sum, item) => sum + Number(item.count), 0);
   if (!total) return <Empty />;
   const Row = onSelect ? 'button' : 'div';
@@ -59,14 +59,22 @@ export function DonutChart({ values, onSelect }) {
       const start = offset; offset += percent;
       return <circle key={item.label} cx="100" cy="100" r="68" pathLength="100" fill="none" stroke={palette[index % palette.length]} strokeWidth="20" strokeDasharray={`${percent} ${100 - percent}`} strokeDashoffset={-start} transform="rotate(-90 100 100)" {...svgAction(onSelect && (() => onSelect(item, index)), `${item.label} · ${item.count}`)}><title>{item.label}: {item.count} ({workNumber(percent)}%)</title></circle>;
     })}
-    <text x="100" y="102" textAnchor="middle" className="wa-donut-total">{total}</text><text x="100" y="123" textAnchor="middle">Ukupno</text>
+    <g {...svgAction(onTotal, `Ukupno · ${workNumber(total)}`)}>
+      <circle cx="100" cy="100" r="55" fill="transparent" />
+      <text x="100" y="102" textAnchor="middle" className="wa-donut-total">{total}</text><text x="100" y="123" textAnchor="middle">Ukupno</text>
+    </g>
   </svg><div className="wa-donut-legend">{values.map((item, index) => <Row key={item.label} onClick={onSelect && (() => onSelect(item, index))}><i style={{ background: palette[index % palette.length] }} /><span>{item.label}</span><b>{item.count}</b><small>{workNumber(Number(item.count) / total * 100)}%</small></Row>)}</div></div>;
 }
 export function HorizontalChart({ values, onSelect }) {
   if (!values.length || !values.some((item) => item.count > 0)) return <Empty />;
   const max = Math.max(1, ...values.map((item) => Number(item.count)));
-  const Row = onSelect ? 'button' : 'div';
-  return <div className="wa-horizontal">{values.map((item, index) => <Row key={item.label} onClick={onSelect && (() => onSelect(item,index))} title={`${item.label}: ${workNumber(item.count)}`}><header><span>{item.label}</span><b>{workNumber(item.count)}</b></header><div className="wa-horizontal-track"><i style={{ width: `${Number(item.count) / max * 100}%`, background: item.color || palette[index % palette.length] }} /></div></Row>)}</div>;
+  return <div className="wa-horizontal">{values.map((item,index) =>
+    <button type="button" key={item.key || item.label} onClick={() => onSelect(item,index)}
+      title={`Prikaži artikle · ${item.label} · ${workNumber(item.count)}`}>
+      <span className="wa-bar-label"><span>{item.label}</span><b>{workNumber(item.count)} <span aria-hidden="true">›</span></b></span>
+      <span className="wa-horizontal-track"><i style={{width:`${Number(item.count) / max * 100}%`,background:item.color || palette[index % palette.length]}} /></span>
+    </button>
+  )}</div>;
 }
 export function Heatmap({ values, onSelect }) {
   if (!values.length) return <Empty />;
@@ -75,7 +83,7 @@ export function Heatmap({ values, onSelect }) {
   const weeks = Math.ceil((values.length + offset) / 7);
   return <div className="wa-calendar"><div className="wa-heatmap" style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))`, gridTemplateRows: 'repeat(7, minmax(0, 1fr))', gridAutoFlow: 'column' }}>{Array.from({ length: offset }, (_, index) => <div key={`blank-${index}`} aria-hidden="true" />)}{values.map((item) => <button type="button" onClick={() => onSelect(item.date)} key={item.date} title={`${item.date}: ${item.count} artikala`} tabIndex="0" style={{ background: item.count ? `rgba(5,150,105,${.18 + Number(item.count) / max * .82})` : '#f0f2f4' }}><span className="sr-only">{item.date}: {item.count} artikala</span></button>)}</div><div className="wa-calendar-range"><span>{values[0]?.date}</span><span>{values.at(-1)?.date}</span></div><small>Kolone su nedelje, redovi ponedeljak–nedelja. Tamnije polje označava više unosa.</small></div>;
 }
-export function ActivityStrip({ entries, gaps, firstHour, hours, pause }) {
+export function ActivityStrip({ entries, gaps, firstHour, hours, pause, onSelect }) {
   if (!entries.length) return <Empty />;
   const position = (value) => {
     const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Belgrade', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value));
@@ -86,6 +94,12 @@ export function ActivityStrip({ entries, gaps, firstHour, hours, pause }) {
     const gap = gaps.get(entry.id);
     const end = position(entry.occurredAt);
     const start = gap != null ? position(new Date(new Date(entry.occurredAt).getTime() - gap * 1000)) : end;
-    return <span key={entry.id}>{gap > pause * 60 && <i className="wa-activity-gap" style={{ left: `${start}%`, width: `${Math.max(0, end - start)}%` }} title={`Duži razmak: ${workNumber(gap / 60)} min`} />}<i className="wa-activity-point" style={{ left: `${end}%`, background: entry.id.startsWith('product:') ? palette[0] : palette[1] }} title={`${entry.productName} · ${new Date(entry.occurredAt).toLocaleTimeString('sr-RS', { timeZone: 'Europe/Belgrade' })}`} tabIndex="0" /></span>;
+    const title = entry.productName + ' · ' + new Date(entry.occurredAt).toLocaleTimeString('sr-RS', {timeZone:'Europe/Belgrade'});
+    return <span key={entry.id}>
+      {gap > pause * 60 && <button type="button" className="wa-activity-gap" style={{left:`${start}%`,width:`${Math.max(0,end-start)}%`}}
+        onClick={() => onSelect(entry)} aria-label={`Duži razmak · ${workNumber(gap/60)} min · ${title}`} />}
+      <button type="button" className="wa-activity-point" style={{left:`${end}%`,color:entry.id.startsWith('product:') ? palette[0] : palette[1]}}
+        title={title} aria-label={title} onClick={() => onSelect(entry)} />
+    </span>;
   })}</div><div className="wa-calendar-range"><span>{String(firstHour).padStart(2, '0')}:00</span><span>{String(firstHour + hours).padStart(2, '0')}:00</span></div><div className="wa-legend"><span><i style={{ background: palette[0] }} />Unos</span><span><i style={{ background: palette[1] }} />Ostale akcije</span><span><i style={{ background: '#fcebc9' }} />Duži razmak</span></div></div>;
 }

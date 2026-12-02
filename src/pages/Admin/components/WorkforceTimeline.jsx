@@ -6,7 +6,7 @@ import { useConsent } from '../../../context/ConsentContext';
 import { readStoredValue, writeStoredValue } from '../../../services/consentStorage';
 import { activityBucket, gapBucket, workforceModel, workDate, workHour, workTime, workNumber, workMinutes, workDuration, workOperation, shiftWorkDate, downloadWorkforceCsv } from '../utils/workforceAnalytics';
 import { LineChart, ColumnChart, DonutChart, HorizontalChart, Heatmap, ActivityStrip } from './WorkforceCharts';
-import { qualityFields, waitingRanges } from '../utils/workforce';
+import { qualityKey, waitingRanges } from '../utils/workforce';
 import './WorkforceTimeline.css';
 
 const cards = [
@@ -75,14 +75,32 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
     return () => { cancelled = true; };
   }, [userId, date, firstHour, windowSize, revision, retry]);
   const model = useMemo(() => workforceModel({ entries: data?.entries, report, date, firstHour, hours: windowSize, pause }), [data, report, date, firstHour, windowSize, pause]);
+  const measuredMember = drill?.kind === 'measured' ? drill.member : null;
+  const otherMemberId = measuredMember?.id !== userId ? measuredMember?.id : null;
+  const [teamTiming, setTeamTiming] = useState(null);
+  const [timingRetry, setTimingRetry] = useState(0);
+  const timingRequest = otherMemberId && [otherMemberId,date,firstHour,windowSize,revision,timingRetry].join('/');
+  useEffect(() => {
+    if (!otherMemberId) return;
+    let cancelled = false;
+    workforceApi.dashboard(otherMemberId, {date,startHour:firstHour,hours:windowSize}).then(value => {
+      if (!cancelled) setTeamTiming({request:timingRequest,items:workforceModel({report:value,date,firstHour,hours:windowSize,pause}).measured});
+    }).catch(error => { if (!cancelled) setTeamTiming({request:timingRequest,error:error.message || 'Merenja nisu učitana.'}); });
+    return () => { cancelled = true; };
+  }, [otherMemberId,date,firstHour,windowSize,revision,pause,timingRequest]);
+  const teamResult = timingRequest && teamTiming?.request === timingRequest ? teamTiming : null;
   const visibleEvents = model.periodEntries.filter(entry =>
     (selectedHour == null || workHour(entry.occurredAt) === selectedHour) &&
     (drill?.kind !== 'type' || activityBucket(entry) === drill.index) &&
-    (drill?.kind !== 'gap' || gapBucket(model.gaps.get(entry.id)) === drill.index));
-  const visibleTimings = (drill?.kind === 'measured' ? model.measured : model.timings)
+    (drill?.kind !== 'gap' || gapBucket(model.gaps.get(entry.id)) === drill.index) &&
+    (drill?.kind !== 'continuous' || (model.gaps.get(entry.id) != null && model.gaps.get(entry.id) <= pause*60)) &&
+    (drill?.kind !== 'other' || activityBucket(entry) !== 0) &&
+    (drill?.kind !== 'event' || drill.id === entry.id) &&
+    (drill?.kind !== 'product' || drill.id === entry.productId));
+  const visibleTimings = (otherMemberId ? teamResult?.items || [] : drill?.kind === 'measured' ? model.measured : model.timings)
     .filter(item => selectedHour == null || workHour(item.finishedAt || item.startedAt) === selectedHour);
   const showTimeline = (nextTab, selection) => {
-    setSelectedHour(null); setTab(nextTab); setDrill(selection);
+    setSelectedHour(selection?.hour ?? null); setTab(nextTab); setDrill(selection);
     setLayout(current => current.timeline.visible ? current : { ...current, timeline: {...current.timeline, visible:true} });
   };
   useEffect(() => {
@@ -91,22 +109,32 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
       timelineCard.current.scrollIntoView({block:'start'});
     }
   }, [drill]);
-  const showPeriod = (extra = {}) => onShowProducts({from:date, to:date,
-    ...(windowSize === 24 ? {} : {hourFrom:firstHour, hourTo:firstHour+windowSize-1}), ...extra});
+  const showPeriod = (extra = {}, member) => onShowProducts({from:date, to:date,
+    ...(windowSize === 24 ? {} : {hourFrom:firstHour, hourTo:firstHour+windowSize-1}), ...extra}, member);
   const showHour = ({hour}) => {
     setSelectedHour(hour); setTab('activity'); setDrill(null);
     showPeriod({hourFrom:hour, hourTo:hour});
   };
   const showDay = day => onShowProducts({from:day,to:day});
   const showWaiting = key => onShowProducts({waiting:key,asOf:report?.productStats?.asOf});
-  const showMeasured = () => showTimeline('items', {kind:'measured',label:'Potpuna merenja prvog unosa'});
+  const showMeasured = member => showTimeline('items', {
+    kind:'measured', member, label: [member?.name,'Potpuna merenja prvog unosa'].filter(Boolean).join(' · ')
+  });
+  const showEvent = entry => showTimeline('activity',{kind:'event', id:entry.id, label:entry.productName + ' · ' + workTime(entry.occurredAt)});
+  const showGaps = hour => showTimeline('activity',{kind:'continuous',hour,label:`Razmaci do ${pause} min`});
+  const productLink = (item, isCreation, member) => {
+    if (!item.productId) return item.productName;
+    const open = () => isCreation ? onShowProducts({productId:item.productId,productName:item.productName},member)
+      : showTimeline('activity',{kind:'product',id:item.productId,label:item.productName});
+    return <button type="button" className="wa-value-link" onClick={open}>{item.productName}</button>;
+  };
   const period = `${date} · ${String(firstHour).padStart(2, '0')}:00–${String(firstHour + windowSize).padStart(2, '0')}:00`;
   const timingLabel = (item) => item.status === 'unmeasured' ? 'Bez zabeleženog merenja' : item.status === 'abandoned' ? 'Odbačen' : item.status === 'open' ? 'Nezavršen' : !item.complete ? 'Nepotpuno merenje' : 'Završen';
   const exportCsv = () => {
     const rows = tab === 'items' ? [['Artikal', 'Vrsta rada', 'Početak', 'Završetak', 'Ukupno sekundi', 'Aktivno sekundi', 'Status merenja', 'Sesije izmena'], ...visibleTimings.map((item) => [item.productName, item.kind, item.startedAt, item.finishedAt, item.elapsedSeconds, item.activeSeconds, timingLabel(item), item.editSessions])]
       : tab === 'hours' ? [['Sat', 'Artikli', 'Ostale akcije', 'Prosečan razmak sekundi'], ...model.hourly.filter((item) => selectedHour == null || item.hour === selectedHour).map((item) => [item.label, item.count, item.other, item.average])]
       : [['Datum', 'Vreme', 'Aktivnost', 'Artikal', 'Razmak od prethodnog unosa u sekundama'], ...visibleEvents.map((entry) => [date, workTime(entry.occurredAt), workOperation(entry), entry.productName, model.gaps.get(entry.id)])];
-    downloadWorkforceCsv(rows, `ucinak-${userId}-${date}-${tab}.csv`);
+    downloadWorkforceCsv(rows, `ucinak-${otherMemberId || userId}-${date}-${tab}.csv`);
   };
   const notes = {
     hourly: period + ' · Izaberi sat za spisak artikala', peak: period + ' · Izaberi sat za spisak artikala',
@@ -122,48 +150,60 @@ export default function WorkforceTimeline({ userId, revision, onShowProducts }) 
     switch (id) {
       case 'metrics': return <div className="wa-metrics">
         <Metric label="Dodati artikli" onClick={() => showPeriod()} value={data ? model.periodCreations.length : '—'} note="Izabrani period" />
-        <Metric label="Aktivno po artiklu" onClick={report ? showMeasured : undefined} value={workMinutes(model.activeAverage)} note={`${model.measured.length} potpunih merenja`} />
-        <Metric label="Ukupno po artiklu" onClick={report && showMeasured} value={workMinutes(model.elapsedAverage)} note="Uključuje neaktivnost" />
+        <Metric label="Aktivno po artiklu" onClick={report ? () => showMeasured() : undefined} value={workMinutes(model.activeAverage)} note={`${model.measured.length} potpunih merenja`} />
+        <Metric label="Ukupno po artiklu" onClick={report ? () => showMeasured() : undefined} value={workMinutes(model.elapsedAverage)} note="Uključuje neaktivnost" />
         <Metric label="Najbolji sat" onClick={model.peak?.count ? () => showHour(model.peak) : undefined} value={data && model.peak?.count ? `${model.peak.label} · ${model.peak.count}` : '—'} note="Broj dodatih artikala" />
       </div>;
       case 'hourly': return <ColumnChart values={model.hourly} selected={selectedHour} onSelect={showHour} />;
-      case 'types': return <DonutChart values={model.types} onSelect={(item,index) => index === 0 ? showPeriod() : showTimeline('activity',{kind:'type',index,label:item.label})} />;
+      case 'types': return <DonutChart values={model.types} onTotal={() => showTimeline('activity',{kind:'all',label:'Sve aktivnosti u periodu'})} onSelect={(item,index) => index === 0 ? showPeriod() : showTimeline('activity',{kind:'type',index,label:item.label})} />;
       case 'growth': return <LineChart area onSelect={(_,index) => showPeriod({hourFrom:firstHour,hourTo:firstHour+index})} series={[{ label: 'Ukupno dodatih artikala', values: model.growth }]} />;
       case 'timing': return <><LineChart onSelect={(_, index) => { const item = model.measured[index]; onShowProducts({productId:item.productId,productName:item.productName}); }} unit="min" emptyText="Još nema potpunih merenja vremena za ovaj period." series={[
         { label: 'Ukupno vreme', color: '#64748b', values: model.measured.map((item) => ({ label: item.productName, value: Number(item.elapsedSeconds) / 60 })) },
         { label: 'Aktivno vreme', values: model.measured.map((item) => ({ label: item.productName, value: Number(item.activeSeconds) / 60 })) }
       ]} /><details className="wa-info"><summary>Kako se meri vreme?</summary><p>Ukupno vreme ide od otvaranja unosa do završetka čuvanja. Aktivno vreme pauzira kada prozor nije fokusiran ili posle 5 minuta bez interakcije. Stariji artikli nemaju ovo merenje. Nepotpune i nezavršene sesije nisu u proseku.</p></details></>;
-      case 'rhythm': return <><ColumnChart values={model.histogram} onSelect={(item,index) => showTimeline('activity',{kind:'gap',index,label:'Razmak · ' + item.label})} /><div className="wa-inline-stats"><span>Prosek <b>{workMinutes(model.gapAverage)}</b></span><span>Medijana <b>{workMinutes(model.gapMedian)}</b></span></div><small className="wa-footnote">Razmaci između čuvanja, ne trajanje izrade. Prosek i medijana bez razmaka preko {pause} min.</small></>;
+      case 'rhythm': return <><ColumnChart values={model.histogram} onSelect={(item,index) => showTimeline('activity',{kind:'gap',index,label:'Razmak · ' + item.label})} /><div className="wa-inline-stats"><button type="button" className="wa-value-link" onClick={() => showGaps()}>Prosek <b>{workMinutes(model.gapAverage)}</b></button><button type="button" className="wa-value-link" onClick={() => showGaps()}>Medijana <b>{workMinutes(model.gapMedian)}</b></button></div><small className="wa-footnote">Razmaci između čuvanja, ne trajanje izrade. Prosek i medijana bez razmaka preko {pause} min.</small></>;
       case 'peak': return <HorizontalChart values={[...model.hourly].filter((item) => item.count).sort((a, b) => b.count - a.count).slice(0, 5)} onSelect={showHour} />;
-      case 'quality': return <DonutChart values={model.quality} onSelect={(item,index) => onShowProducts({status:item.key || ['approved','pending','changes_requested','deleted'][index]})} />;
-      case 'comparison': return report ? <><ColumnChart onSelect={(_,index) => index === 0 ? showPeriod() : showPeriod({from:shiftWorkDate(date,index === 1 ? -1 : -7),to:shiftWorkDate(date,-1)})} values={[{ label: 'Izabrani dan', count: model.periodCreations.length }, { label: 'Prethodni dan', count: model.previous, color: '#64748b' }, { label: 'Prosek 7 dana', count: model.weekAverage, color: '#8b7fb8' }]} /><small className="wa-footnote">Isti sati svakog dana; prosek uključuje i dane bez unosa. Razlika prema juče: {workNumber(model.periodCreations.length - model.previous)} artikala.</small></> : <div className="wa-empty">Poređenje nije učitano.</div>;
+      case 'quality': return <DonutChart values={model.quality} onTotal={() => onShowProducts({})} onSelect={(item,index) => onShowProducts({status:item.key || ['approved','pending','changes_requested','deleted'][index]})} />;
+      case 'comparison': return report ? <><ColumnChart onSelect={(_,index) => index === 0 ? showPeriod() : showPeriod({from:shiftWorkDate(date,index === 1 ? -1 : -7),to:shiftWorkDate(date,-1)})} values={[{ label: 'Izabrani dan', count: model.periodCreations.length }, { label: 'Prethodni dan', count: model.previous, color: '#64748b' }, { label: 'Prosek 7 dana', hint:'Prikaži sve unose iz sedam dana koji čine prosek', count: model.weekAverage, color: '#8b7fb8' }]} /><small className="wa-footnote">Isti sati svakog dana; prosek uključuje i dane bez unosa. Razlika prema juče: {workNumber(model.periodCreations.length - model.previous)} artikala.</small></> : <div className="wa-empty">Poređenje nije učitano.</div>;
       case 'calendar': return <Heatmap values={model.history} onSelect={showDay} />;
       case 'missing': return <HorizontalChart values={model.missing} onSelect={item => {
-        const key = item.key || qualityFields.find(([,label]) => label === item.label)?.[0];
+        const key = qualityKey(item);
         if (key) onShowProducts({missing:[key]});
       }} />;
       case 'waiting': return <><HorizontalChart values={model.waiting} onSelect={(item,index) => showWaiting(item.key || waitingRanges[index][0])} />{model.unknownWaiting > 0 && <button className="wa-footnote" onClick={() => showWaiting('unknown')}>Bez datuma vraćanja · {model.unknownWaiting} artikala</button>}</>;
       case 'groups': return <><div className="wa-tabs"><button aria-pressed={group === 'brands'} onClick={() => setGroup('brands')}>Brendovi</button><button aria-pressed={group === 'departments'} onClick={() => setGroup('departments')}>Odeljenja</button></div><HorizontalChart values={model[group]} onSelect={item => showPeriod({[group === 'brands' ? 'brand' : 'department']:item.label})} /></>;
       case 'trend': return <LineChart onSelect={point => showDay(point.date)} series={[{ label: 'Artikli po danu', values: model.history.slice(-30).map((item) => ({ label: item.date.slice(5), date:item.date, value: item.count })) }]} />;
-      case 'strip': return <ActivityStrip entries={model.periodEntries} gaps={model.gaps} firstHour={firstHour} hours={windowSize} pause={pause} />;
+      case 'strip': return <ActivityStrip entries={model.periodEntries} gaps={model.gaps} firstHour={firstHour} hours={windowSize} pause={pause} onSelect={showEvent} />;
       case 'team': return <><Table headings={['Zaposleni', 'Dodato', 'Odobreno sada', 'Na doradi sada', 'Aktivno / artikal', 'Ukupno / artikal', 'Izmereni unosi']}>
-        {(report?.team || []).map((member) => <tr key={member.id} className={member.id === userId ? 'wa-highlight' : ''}><td><b>{member.name}</b></td><td>{member.count}</td><td>{member.approved} <small>{member.count ? `${workNumber(member.approved / member.count * 100)}% unosa` : '—'}</small></td><td>{member.returned}</td><td>{workMinutes(member.activeSeconds)}</td><td>{workMinutes(member.elapsedSeconds)}</td><td>{member.measured}</td></tr>)}
+        {(report?.team || []).map(member => {
+          const value = (content,open) => <button type="button" className="wa-value-link" onClick={open}>{content}</button>;
+          const products = () => showPeriod({},member);
+          const timings = () => showMeasured(member);
+          return <tr key={member.id} className={member.id === userId ? 'wa-highlight' : ''}>
+            <td>{value(member.name,products)}</td><td>{value(member.count,products)}</td>
+            <td>{value(<>{member.approved} <small>{member.count ? `${workNumber(member.approved / member.count * 100)}% unosa` : '—'}</small></>,() => showPeriod({status:'approved'},member))}</td>
+            <td>{value(member.returned,() => showPeriod({status:'changes_requested'},member))}</td>
+            <td>{value(workMinutes(member.activeSeconds),timings)}</td><td>{value(workMinutes(member.elapsedSeconds),timings)}</td><td>{value(member.measured,timings)}</td>
+          </tr>;
+        })}
       </Table><small className="wa-footnote">Kvalitet je trenutno stanje artikala dodatih u izabranom periodu. Vreme se računa za potpuna merenja završena u tom periodu. Različiti poslovi i broj merenja utiču na poređenje.</small></>;
       case 'timeline': return <>
         <div className="wa-timeline-tools"><div className="wa-tabs">{[['activity', 'Aktivnosti'], ['hours', 'Po satima'], ['items', 'Po artiklu']].map(([value, label]) => <button key={value} aria-pressed={tab === value} onClick={() => { setTab(value); setDrill(null); }}>{label}</button>)}</div>{drill && <button onClick={() => setDrill(null)}>{drill.label} ×</button>}{selectedHour != null && <button onClick={() => setSelectedHour(null)}>Svi sati · ukloni {String(selectedHour).padStart(2, '0')}:00</button>}</div>
         {tab === 'activity' && <Table headings={['Vreme', 'Aktivnost', 'Artikal', 'Razmak između unosa', 'Od prethodne akcije']}>{visibleEvents.map((entry) => {
           const gap = model.gaps.get(entry.id); const index = model.positions.get(entry.id); const previous = index ? model.all[index - 1] : null;
-          return <tr key={entry.id} className={gap > pause * 60 ? 'wa-long-gap' : ''}><td>{workTime(entry.occurredAt)}</td><td>{workOperation(entry)}</td><td>{entry.productName}{entry.deletedAt && <small>Obrisan artikal</small>}</td><td>{gap == null ? '—' : workMinutes(gap)}{gap > pause * 60 && <small>Duži razmak</small>}</td><td>{previous ? workMinutes((new Date(entry.occurredAt) - new Date(previous.occurredAt)) / 1000) : 'Prva aktivnost'}</td></tr>;
+          return <tr key={entry.id} className={gap > pause * 60 ? 'wa-long-gap' : ''}><td>{workTime(entry.occurredAt)}</td><td>{workOperation(entry)}</td><td>{productLink(entry,activityBucket(entry) === 0)}{entry.deletedAt && <small>Obrisan artikal</small>}</td><td>{gap == null ? '—' : workMinutes(gap)}{gap > pause * 60 && <small>Duži razmak</small>}</td><td>{previous ? workMinutes((new Date(entry.occurredAt) - new Date(previous.occurredAt)) / 1000) : 'Prva aktivnost'}</td></tr>;
         })}</Table>}
-        {tab === 'hours' && <Table headings={['Sat', 'Artikli', 'Ostale akcije', 'Prosečan razmak unosa', 'Prva / poslednja akcija']}>{model.hourly.filter((item) => selectedHour == null || item.hour === selectedHour).map((item) => <tr key={item.hour}><td>{item.label}</td><td><button onClick={() => showHour(item)}>{item.count}</button></td><td>{item.other}</td><td>{item.average == null ? '—' : workMinutes(item.average)}</td><td>{item.events.length ? `${workTime(item.events[0].occurredAt)} / ${workTime(item.events.at(-1).occurredAt)}` : '—'}</td></tr>)}</Table>}
-        {tab === 'items' && <Table headings={['Artikal', 'Vrsta', 'Početak', 'Završetak', 'Ukupno', 'Aktivno', 'Sesije izmena', 'Merenje']}>{visibleTimings.map((item) => <tr key={item.id}><td>{item.productName}</td><td>{{ create: 'Prvi unos', edit: 'Izmena', review: 'Kontrola' }[item.kind]}</td><td>{item.startedAt ? new Date(item.startedAt).toLocaleDateString('sr-RS', { timeZone: 'Europe/Belgrade' }) : '—'}<small>{workTime(item.startedAt)}</small></td><td>{workTime(item.finishedAt)}</td><td>{workMinutes(item.elapsedSeconds)}<small>{workDuration(item.elapsedSeconds)}</small></td><td>{workMinutes(item.activeSeconds)}<small>{workDuration(item.activeSeconds)}</small></td><td>{item.editSessions}</td><td>{timingLabel(item)}</td></tr>)}</Table>}
-        {((tab === 'activity' && !visibleEvents.length) || (tab === 'items' && !visibleTimings.length)) && <div className="wa-empty">{tab === 'items' ? 'Nema artikala ni zabeleženih sesija rada za izabrani period.' : 'Nema aktivnosti za izabrani period.'}</div>}
+        {tab === 'hours' && <Table headings={['Sat', 'Artikli', 'Ostale akcije', 'Prosečan razmak unosa', 'Prva / poslednja akcija']}>{model.hourly.filter((item) => selectedHour == null || item.hour === selectedHour).map((item) => <tr key={item.hour}><td><button className="wa-value-link" onClick={() => showHour(item)}>{item.label}</button></td><td><button onClick={() => showHour(item)}>{item.count}</button></td><td><button className="wa-value-link" onClick={() => showTimeline('activity',{kind:'other',hour:item.hour,label:'Ostale akcije · ' + item.label})}>{item.other}</button></td><td>{item.average == null ? '—' : <button className="wa-value-link" onClick={() => showGaps(item.hour)}>{workMinutes(item.average)}</button>}</td><td>{item.events.length ? `${workTime(item.events[0].occurredAt)} / ${workTime(item.events.at(-1).occurredAt)}` : '—'}</td></tr>)}</Table>}
+        {tab === 'items' && otherMemberId && !teamResult && <AdminSkeleton rows={2} label="Učitavanje merenja zaposlenog" />}
+        {tab === 'items' && teamResult?.error && <div role="alert" className="wa-error">{teamResult.error} <button onClick={() => setTimingRetry(n => n+1)}>Pokušaj ponovo</button></div>}
+        {tab === 'items' && (!otherMemberId || teamResult?.items) && <Table headings={['Artikal', 'Vrsta', 'Početak', 'Završetak', 'Ukupno', 'Aktivno', 'Sesije izmena', 'Merenje']}>{visibleTimings.map((item) => <tr key={item.id}><td>{productLink(item,item.kind === 'create',measuredMember || undefined)}</td><td>{{ create: 'Prvi unos', edit: 'Izmena', review: 'Kontrola' }[item.kind]}</td><td>{item.startedAt ? new Date(item.startedAt).toLocaleDateString('sr-RS', { timeZone: 'Europe/Belgrade' }) : '—'}<small>{workTime(item.startedAt)}</small></td><td>{workTime(item.finishedAt)}</td><td>{workMinutes(item.elapsedSeconds)}<small>{workDuration(item.elapsedSeconds)}</small></td><td>{workMinutes(item.activeSeconds)}<small>{workDuration(item.activeSeconds)}</small></td><td>{item.editSessions}</td><td>{timingLabel(item)}</td></tr>)}</Table>}
+        {((tab === 'activity' && !visibleEvents.length) || (tab === 'items' && (!otherMemberId || teamResult?.items) && !visibleTimings.length)) && <div className="wa-empty">{tab === 'items' ? 'Nema artikala ni zabeleženih sesija rada za izabrani period.' : 'Nema aktivnosti za izabrani period.'}</div>}
       </>;
       default: return null;
     }
   };
   return <section className="wa-dashboard">
-    <header className="wa-toolbar"><div><h3>Učinak i statistika</h3><p>Europe/Belgrade · {period}</p></div><div className="wa-toolbar-actions"><button aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Završi uređivanje' : 'Uredi raspored'}</button><button disabled={loading || (!data && !report)} onClick={exportCsv}>Preuzmi CSV</button></div></header>
+    <header className="wa-toolbar"><div><h3>Učinak i statistika</h3><p>Europe/Belgrade · {period}</p></div><div className="wa-toolbar-actions"><button aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Završi uređivanje' : 'Uredi raspored'}</button><button disabled={loading || (!data && !report) || (otherMemberId && (!teamResult || teamResult.error))} onClick={exportCsv}>Preuzmi CSV</button></div></header>
     <div className="wa-controls"><button aria-label="Prethodni dan" onClick={() => setDate(shiftWorkDate(date, -1))}>←</button><label>Dan<input type="date" value={date} onChange={(event) => { if (event.target.value) setDate(event.target.value); }} /></label><button aria-label="Sledeći dan" onClick={() => setDate(shiftWorkDate(date, 1))}>→</button><button onClick={() => setDate(workDate(Date.now()))}>Danas</button>
       <label>Prikaz<select value={windowSize} onChange={(event) => setWindowSize(Number(event.target.value))}><option value={24}>Ceo dan · 24 sata</option><option value={12}>12 sati</option></select></label>
       {windowSize === 12 && <label>Početak<select value={startHour} onChange={(event) => setStartHour(Number(event.target.value))}>{Array.from({ length: 13 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select></label>}
