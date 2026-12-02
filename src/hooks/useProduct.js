@@ -64,7 +64,7 @@ export default function useProduct(slug, variant) {
         if (restore && !variant && !staffScope && !known) {
           known = await restoreCatalogResource(resourceKey);
           if (!active()) return;
-          if (cachedProductBySlug(slug)) { show(known); return; }
+          if (known) show(known);
         }
         const data = await fetchProductBySlug(slug, { variant, staffScope, includeHiddenForAdmin, signal, force });
         if (!active()) return;
@@ -77,7 +77,8 @@ export default function useProduct(slug, variant) {
         else show(null, failure);
       }
     };
-    if (known && !staleCatalog(known) && (cachedProductBySlug(slug, staffScope, variant) || page?.hydrating &&
+    if (!staffScope && !(page?.hydrating && page?.data?.product === initialProduct)) void load(true, true);
+    else if (known && !staleCatalog(known) && (cachedProductBySlug(slug, staffScope, variant) || page?.hydrating &&
         (!known._catalogCache || known._catalogCache.freshUntil > Date.now()))) show(known);
     else void load(false, true);
 
@@ -96,7 +97,7 @@ export default function useProduct(slug, variant) {
       void load(true);
     };
     const onFocus = () => {
-      if (document.visibilityState === 'visible' && !cachedProductBySlug(slug, staffScope, variant)) void load();
+      if (document.visibilityState === 'visible' && (!staffScope || !cachedProductBySlug(slug, staffScope, variant))) void load(!staffScope);
     };
     window.addEventListener(catalogInvalidationEvent, refresh);
     window.addEventListener('focus', onFocus);

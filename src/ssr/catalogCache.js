@@ -3,7 +3,6 @@ import { stripLanguagePrefix } from '../localization/paths.js';
 
 const flights = new Map();
 const metaHeader = 'X-Daja-Catalog-Cache';
-const PUBLIC_STALE_WINDOW = 60_000;
 export const isMarketingParameter = name => name.startsWith('utm_') || name === 'gclid' || name === 'fbclid';
 const publicRoot = '/public/catalog/';
 const defaultPaths = new Set(['', '/catalog', '/muski-satovi', '/zenski-satovi', '/naocare', '/baterije', '/daljinski']);
@@ -26,7 +25,8 @@ export function edgeCatalogRoute(route) {
       (!listingPath && !brandListing) ||
       [...query.keys()].some(key => !['department', 'pathname', 'page', 'params', 'configurationVersion'].includes(key) ||
         query.getAll(key).length > 1)) return null;
-  query.delete('configurationVersion');
+  // A conditional configuration response cannot stand in for a complete page.
+  if (query.has('configurationVersion')) return null;
   query.sort();
   return `${publicRoot}page?${query}`;
 }
@@ -55,7 +55,7 @@ function withTiming(response, state) {
   return new Response(response.body, { status: response.status, headers });
 }
 
-export async function readEdgeCatalog(request, ctx, apiBase, route, originHeaders, timeout = 8000, serveWhileRefreshing = false) {
+export async function readEdgeCatalog(request, ctx, apiBase, route, originHeaders, timeout = 8000) {
   const normalized = edgeCatalogRoute(route);
   const fetchOrigin = (apiRoute, etag) => {
     const headers = new Headers(originHeaders);
@@ -69,7 +69,7 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
   const key = cacheKey(request, 'data', apiBase + normalized);
   const retained = force ? null : await cache.match(key).catch(() => undefined);
   const previous = retained ? metadata(retained) : null;
-  if (previous?.freshUntil > Date.now()) return withTiming(retained, 'hit');
+  // Always validate the durable origin representation before serving cached bytes.
 
   // Keep bytes in the shared promise so each visitor receives a new stream.
   const flightKey = `${key.url}:${force ? 'refresh' : 'normal'}`;
@@ -96,11 +96,8 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
         body = await source.arrayBuffer();
       }
       const data = refreshed || metadata(response);
-      const brandListing = normalized.startsWith(publicRoot + 'page?') &&
-        new URLSearchParams(normalized.slice((publicRoot + 'page?').length)).get('pathname')?.startsWith('/brend/');
-      const cacheableBrand = !brandListing || response.headers.get('Server-Timing')?.includes('catalog_cache;desc="prewarmed"');
       if (!force && flights.has(key.url + ':refresh')) return { body: body.byteLength ? body : null, status: source.status, headers, refreshed };
-      if (cacheableBrand && source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
+      if (source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
         const stored = new Headers(headers);
         stored.delete('Server-Timing');
         stored.set('Cache-Control', `public,max-age=${Math.ceil((data.staleUntil - Date.now()) / 1000)}`);
@@ -131,13 +128,6 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
     headers.delete('ETag');
     return withTiming(Response.json(body, { headers }), state);
   }
-  const until = Math.min(previous?.staleUntil ?? 0, (previous?.freshUntil ?? 0) + PUBLIC_STALE_WINDOW);
-  if (serveWhileRefreshing && (allowsStale || normalized === publicRoot + 'hero-slides') &&
-      until > Date.now() && !flights.has(key.url + ':refresh')) {
-    ctx.waitUntil(flight.catch(() => {}));
-    return readStale(until, 'updating');
-  }
-
   let result;
   try {
     result = await flight;

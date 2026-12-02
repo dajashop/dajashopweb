@@ -34,9 +34,13 @@ export default function useRelatedProducts(slug, enabled = true) {
         // Optional recommendations must never hide the main product page.
       }
     };
-    if (!cachedResource(resourceKey, true)) void load();
+    if (!hasSeed || !cachedResource(resourceKey, true)) void load(true);
     const refresh = event => {
-      if (event.detail?.scope || catalogAffected(resourceKey, stored, event.detail)) void load(true);
+      const detail = event.detail;
+      if (detail?.scope === 'staff-listings') return;
+      if (detail?.scope === 'listings' && detail.changes && !detail.changes.length &&
+        !stored?.some(item => detail.cardKeys?.includes(item.catalogChangeKey))) return;
+      if (detail?.scope || catalogAffected(resourceKey, stored, detail)) void load(true);
     };
     window.addEventListener(catalogInvalidationEvent, refresh);
     return () => {

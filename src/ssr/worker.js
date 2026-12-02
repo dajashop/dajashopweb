@@ -1,7 +1,7 @@
 /* global HTMLRewriter, __DAJA_SSR_RELEASE__, __DAJA_HOME_TEMPLATE__ */
 import { edgeCatalogRoute, isMarketingParameter, publicHtmlKey, readEdgeCatalog, storePublicHtml } from './catalogCache.js';
 import { renderDocument, renderPage } from './entry-server.jsx';
-import { catalogDepartment, isProductPath, loadPage, PUBLIC_PATHS, publicCacheSeconds } from './loadPage.js';
+import { catalogDepartment, isProductPath, loadPage, PUBLIC_PATHS } from './loadPage.js';
 import { isBrandPath, catalogUrl, decodeCatalogParams, filterUrlEntries, urlSlug } from '../utils/catalogUrls.js';
 import { configuredFilterParams } from '../utils/filterConfiguration.js';
 import { PUBLIC_SITE_URL } from '../config/publicSite.js';
@@ -53,25 +53,7 @@ async function errorPage(status, request, env) {
   });
 }
 
-async function cachedData(request, name, loader, ttl, ctx) {
-  const key = new URL(request.url);
-  key.pathname = `/__ssr-data/v1/${name}`;
-  key.search = '';
-  const cacheRequest = new Request(key.toString());
-  const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const cached = await cache?.match(cacheRequest).catch(() => undefined);
-  if (cached) return cached.json();
-  const value = await loader();
-  const seconds = ttl(value);
-  if (cache && value != null && seconds > 0 && !value?.missing && !value?.redirectTo) {
-    const write = cache.put(cacheRequest, new Response(JSON.stringify(value), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': `public,max-age=${seconds}` },
-    })).catch(() => {});
-    if (ctx) ctx.waitUntil(write);
-    else await write;
-  }
-  return value;
-}
+
 
 async function serveRequest(request, env, ctx) {
     const url = new URL(request.url);
@@ -146,14 +128,7 @@ async function serveRequest(request, env, ctx) {
     const siteUrl = PUBLIC_SITE_URL;
     const cacheEnabled = env.PUBLIC_CATALOG_EDGE_V2 !== 'false' && typeof caches !== 'undefined' && ctx;
     const htmlKey = cacheEnabled ? publicHtmlKey(request, apiBase, __DAJA_SSR_RELEASE__) : null;
-    if (htmlKey) {
-      const cached = await caches.default.match(htmlKey).catch(() => undefined);
-      if (cached && Number(cached.headers.get('X-Daja-Html-Fresh-Until')) > Date.now()) {
-        const headers = new Headers(cached.headers);
-        headers.set('Server-Timing', 'edge_html;desc="hit"');
-        return new Response(cached.body, { status: 200, headers });
-      }
-    }
+    const retainedHtml = htmlKey ? caches.default.match(htmlKey).catch(() => null) : null;
     const documentUrl = htmlKey ? new URL(url.pathname, url) : url;
     const dataTiming = new Set();
     try {
@@ -163,14 +138,10 @@ async function serveRequest(request, env, ctx) {
           .then(async response => ({ response, text: await response.text() }))
           .catch(() => null);
       const [snapshot, pageTemplate] = await Promise.all([loadPage(documentUrl, apiBase,
-        cacheEnabled ? null : loader => cachedData(request, `product/${encodeURIComponent(path.split('/')[2])}`, loader,
-          product => publicCacheSeconds({ product })),
-        loader => cachedData(request, 'catalog', loader, catalog => publicCacheSeconds({ catalog })),
-        (route, loader) => cacheEnabled && edgeCatalogRoute(route) ? loader() : cachedData(request, `public-api/${encodeURIComponent(route)}`, loader,
-          value => publicCacheSeconds({ catalog: Array.isArray(value?.items) ? value.items : [] }, 30), ctx),
+        null, null, null,
         originHeaders(request, env),
         cacheEnabled ? async (route, timeout) => {
-          const loading = readEdgeCatalog(request, ctx, apiBase, route, originHeaders(request, env), timeout, Boolean(htmlKey));
+          const loading = readEdgeCatalog(request, ctx, apiBase, route, originHeaders(request, env), timeout);
           if (route.endsWith('/variants') || (path === '/' && edgeCatalogRoute(route))) {
             ctx.waitUntil(loading.then(() => {}, () => {}));
           }
@@ -196,6 +167,20 @@ async function serveRequest(request, env, ctx) {
         return errorPage(404, request, env);
       }
       if (snapshot.redirectTo) return Response.redirect(new URL(localizedPath(snapshot.redirectTo, language), siteUrl).toString(), 301);
+      const resources = isProductPath(path) ? [snapshot.product?._catalogCache, ...(snapshot.variantGroupCache ? [snapshot.variantGroupCache] : [])]
+        : path === '/' ? [snapshot.homeProducts?._catalogCache, snapshot.homeHero?._catalogCache]
+          : [snapshot.catalogPage?._catalogCache];
+      const deadline = Math.min(...resources.map(item => item?.freshUntil || 0));
+      const stale = snapshot.product?._catalogStale || snapshot.catalogPage?._catalogStale || snapshot.homeProducts?._catalogStale || snapshot.homeHero?._catalogStale;
+      const signature = !stale && resources.every(item => item?.etag) ? JSON.stringify(resources.map(item => item.etag)) : null;
+      const cachedHtml = await retainedHtml;
+      if (signature && cachedHtml && cachedHtml.headers.get('X-Daja-Html-Resources') === signature &&
+          Number(cachedHtml.headers.get('X-Daja-Html-Fresh-Until')) > Date.now()) {
+        const headers = new Headers(cachedHtml.headers);
+        headers.set('Cache-Control', 'no-store');
+        headers.set('Server-Timing', 'edge_html;desc="validated"');
+        return new Response(cachedHtml.body, { headers });
+      }
       const department = catalogDepartment(path);
       if (department && snapshot.filters[department]) {
         const configuration = snapshot.filters[department];
@@ -231,17 +216,15 @@ async function serveRequest(request, env, ctx) {
       headers.set('Content-Language', language);
       // Only anonymous public data is serialized. Customer tokens, receipts,
       // drafts and cart contents never enter the shared cache or HTML.
-      const resources = isProductPath(path) ? [snapshot.product?._catalogCache, ...(snapshot.variantGroupCache ? [snapshot.variantGroupCache] : [])]
-        : path === '/' ? [snapshot.homeProducts?._catalogCache, snapshot.homeHero?._catalogCache]
-          : [snapshot.catalogPage?._catalogCache];
-      const deadline = Math.min(...resources.map(item => item?.freshUntil || 0));
-      const stale = snapshot.product?._catalogStale || snapshot.catalogPage?._catalogStale || snapshot.homeProducts?._catalogStale || snapshot.homeHero?._catalogStale;
       if (stale) headers.set('X-Robots-Tag', 'noindex,follow');
       if (path === '/' && !snapshot.homeProducts) dataTiming.add('home_catalog;desc="deferred"');
       headers.set('Cache-Control', 'no-store');
       headers.set('Server-Timing', [...dataTiming, `edge_html;desc="${htmlKey ? 'miss' : 'bypass'}"`].join(', '));
       const response = new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
-      if (!stale) storePublicHtml(ctx, htmlKey, html, response, deadline);
+      if (signature) {
+        response.headers.set('X-Daja-Html-Resources', signature);
+        storePublicHtml(ctx, htmlKey, html, response, deadline);
+      }
       return response;
     } catch (error) {
       if (path === '/') throw error;

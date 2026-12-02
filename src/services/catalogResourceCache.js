@@ -120,10 +120,21 @@ function listingAffected(key, changes, configuration) {
 
 export function catalogAffected(key, value, detail = {}) {
   const listing = key.startsWith('listing:') || key.startsWith('admin:') || key.startsWith('collections:');
-  if (detail.scope === 'listings') return listing && listingAffected(key, detail.changes);
+  if (detail.scope === 'staff-listings') return key.startsWith('admin:') && listingAffected(key, detail.changes, value?.configuration);
+  if (detail.scope === 'listings') {
+    if (listing) {
+      if (detail.changes === undefined || detail.changes.length && listingAffected(key, detail.changes)) return true;
+      return Boolean(detail.cardKeys?.length && (!value || value.items?.some(item => detail.cardKeys.includes(item.catalogChangeKey))));
+    }
+    const keys = detail.productKeys;
+    if (key.startsWith('product:') || key.startsWith('variants:')) {
+      const current = value?.variantGroup?.items || value?.items || [];
+      return !keys?.length || !value || keys.includes(value.catalogChangeKey) || current.some(item => keys.includes(item.catalogChangeKey));
+    }
+    return false;
+  }
   if (listing && detail.listingsViaDatabase) return false;
   if (listing && detail.changes) return listingAffected(key, detail.changes, value?.configuration);
-  if (detail.scope === 'staff-listings') return key.startsWith('admin:');
   if (detail.scope === 'staff') return key.startsWith('admin:') || key.startsWith('product:staff:');
   if (detail.scope === 'filters') return key.startsWith('listing:') || key.startsWith('admin:');
   if (detail.scope === 'variants') return key.startsWith('product:') || key.startsWith('variants:') || key.startsWith('listing:');

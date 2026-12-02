@@ -101,8 +101,9 @@ function realtimeNamespaceUrl() {
 }
 
 function applyListingBatch(event) {
-  const { changes, productKeys } = event.data || {};
-  handleCatalogInvalidation({ scope: 'listings', changes, productKeys, batchId: JSON.stringify([event.serverTime, changes, productKeys]) });
+  if (event.data?.staffOnly) return handleCatalogInvalidation({ scope: 'staff-listings', changes: event.data.changes, productKeys: event.data.productKeys }, false);
+  const { changes, productKeys, cardKeys } = event.data || {};
+  handleCatalogInvalidation({ scope: 'listings', changes, productKeys, cardKeys, batchId: JSON.stringify([event.serverTime, changes, productKeys, cardKeys]) });
 }
 
 function ensureStaffCatalogSocket() {
@@ -1999,6 +2000,11 @@ export function subscribePublicCatalogRealtime(onEvent, onError) {
   publicCatalogListeners.add(onEvent);
   if (!publicCatalogSocket) {
     publicCatalogSocket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ publicCatalog: true }));
+    let connectedBefore = false;
+    publicCatalogSocket.on('connect', () => {
+      if (connectedBefore) handleCatalogInvalidation({}, false);
+      connectedBefore = true;
+    });
     publicCatalogSocket.on('catalog.listings.updated', applyListingBatch);
     publicCatalogSocket.on('product.updated', (event) => {
       const { slug, productId, deleted } = event.data || {};

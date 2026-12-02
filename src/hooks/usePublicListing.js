@@ -95,7 +95,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
         if (restore && !includeHiddenForAdmin && !known && !catalogRequestPending(cacheKey)) {
           known = await restoreCatalogResource(cacheKey);
           if (!active()) return;
-          if (known && cachedResource(cacheKey, true)) {
+          if (known && includeHiddenForAdmin && cachedResource(cacheKey, true)) {
             showResult(known);
             return;
           }
@@ -126,7 +126,8 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
         }
       } finally { finishForeground(); }
     };
-    if (!cachedResource(cacheKey, true)) void load(false, true);
+    if (!includeHiddenForAdmin && !initial) void load(true, true);
+    else if (!cachedResource(cacheKey, true)) void load(false, true);
     const refresh = event => {
       if (!catalogAffected(cacheKey, known, event.detail)) return;
       const keepCards = route.startsWith('page?') && (event.detail?.scope === 'listings' ||
@@ -138,7 +139,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       const { productKeys, productId, id, slug } = event.detail || {};
       void load(true, false, Boolean(productKeys?.length || productId || id || slug));
     };
-    const onFocus = () => { if (document.visibilityState === 'visible' && !cachedResource(cacheKey, true)) void load(); };
+    const onFocus = () => { if (document.visibilityState === 'visible' && (!includeHiddenForAdmin || !cachedResource(cacheKey, true))) void load(!includeHiddenForAdmin); };
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onFocus);
     window.addEventListener(catalogInvalidationEvent, refresh);

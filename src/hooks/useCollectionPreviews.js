@@ -17,7 +17,7 @@ function nextSaleExpiry(data, now) {
 }
 
 function load(force = false) {
-  if (cached?.expires > Date.now()) return Promise.resolve(cached.data);
+  if (!force && cached?.expires > Date.now()) return Promise.resolve(cached.data);
   if (!pending) {
     const requestRevision = revision;
     pending = apiRequest('/public/catalog/collections', { auth: false, signal: AbortSignal.timeout(15_000),
@@ -47,7 +47,7 @@ export default function useCollectionPreviews(enabled = true) {
     let stopped = false;
     let refreshing = false;
     let timer;
-    let forced = false;
+    let forced = !(page?.hydrating && seed);
     if (seed?._catalogCache?.freshUntil > Date.now() && !cached) cached = { data: seed, expires: seed._catalogCache.freshUntil };
     async function refresh() {
       clearTimeout(timer);
@@ -79,6 +79,9 @@ export default function useCollectionPreviews(enabled = true) {
     }
     const invalidate = event => {
       if (event.detail?.listingsViaDatabase || event.detail?.scope === 'staff-listings') return;
+      if (event.detail?.scope === 'listings' && event.detail.changes &&
+        !event.detail.changes.some(change => change.department === 'satovi') &&
+        !latest.current?.groups?.some(group => group.items?.some(item => event.detail.cardKeys?.includes(item.catalogChangeKey)))) return;
       if (event !== lastChange) {
         lastChange = event;
         revision++;

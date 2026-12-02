@@ -42,7 +42,7 @@ export default function useProductVariantGroup(slug, product) {
         }));
       }
     };
-    if (!cachedResource(resourceKey, true)) void load();
+    if (!hasSeed || !cachedResource(resourceKey, true)) void load(true);
     const refresh = event => {
       if (event.type === 'focus' && cachedResource(resourceKey, true)) return;
       if (catalogAffected(resourceKey, stored, event.detail)) void load(true);
