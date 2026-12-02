@@ -9,12 +9,13 @@ import {
   CircleAlert,
   Edit3,
   Eye,
-  Search,
   Users,
 } from 'lucide-react';
 import { adminCatalogApi, workforceApi } from '../../../services/dajaPlatform';
 import WorkforcePricing from './WorkforcePricing';
 import WorkforceTimeline from './WorkforceTimeline';
+import WorkforceProductFilters from './WorkforceProductFilters';
+import { workDate, shiftWorkDate } from '../utils/workforceAnalytics';
 import { rsd } from '../utils/workforce';
 
 const date = (value) =>
@@ -43,14 +44,15 @@ const operations = {
   update: 'Izmena',
   delete: 'Brisanje',
 };
-function Metric({ label, value }) {
+function Metric({ label, value, onClick }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <div className="rounded-xl bg-neutral-50 p-4">
+    <Tag onClick={onClick} className={`rounded-xl bg-neutral-50 p-4 text-left ${onClick ? 'hover:bg-emerald-50 focus-visible:outline-emerald-600' : ''}`} >
       <p className="text-xs text-neutral-500">{label}</p>
       <p className="mt-1 text-xl font-bold tabular-nums text-neutral-900">
         {value ?? 0}
       </p>
-    </div>
+    </Tag>
   );
 }
 export default function WorkforcePanel({ departments = [], categories = [], brands = [], onEditProduct }) {
@@ -61,8 +63,23 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
   const [detailLoading, setDetailLoading] = useState(false);
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filters, setFilters] = useState({});
+  const productHeading = useRef(null);
+  const focusProducts = useRef(false);
+  const showProducts = (criteria) => {
+    focusProducts.current = true;
+    setFilters({ ...criteria });
+  };
+  useEffect(() => {
+    if (focusProducts.current && productHeading.current) {
+      focusProducts.current = false;
+      productHeading.current.focus({preventScroll:true});
+      productHeading.current.scrollIntoView({block:'start'});
+    }
+  }, [filters, detail]);
+  const today = detail?.summary?.today || workDate(Date.now());
+  const showDays = (start, end) => showProducts({from:shiftWorkDate(today,start),to:shiftWorkDate(today,end)});
+
   const [busy, setBusy] = useState('');
   const [revision, setRevision] = useState(0);
   const selection = useRef(0);
@@ -147,7 +164,7 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
     pageInFlight.current = Boolean(selected); setProductsLoading(Boolean(selected));
     if (!selected) return undefined;
     const timer = setTimeout(() => {
-      workforceApi.products(selected.id, { limit: 30, offset: 0, search, status: filter }).then(page => {
+      workforceApi.products(selected.id, { limit: 30, offset: 0, ...filters }).then(page => {
         if (version !== productVersion.current) return;
         setProducts(page.items); setProductTotal(page.total); setNextOffset(page.nextOffset);
       }).catch(error => {
@@ -156,14 +173,22 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
         if (version === productVersion.current) { pageInFlight.current = false; setProductsLoading(false); }
       });
     }, 250);
-    return () => { clearTimeout(timer); productVersion.current++; };
-  }, [selected, search, filter, revision]);
+    return () => { clearTimeout(timer); productVersion.current = version + 1; };
+  }, [selected, filters, revision]);
+  const sortColumn = (sort) => setFilters(current => {
+    const ascending = current.sort === sort ? current.direction !== 'asc' : ['name','status'].includes(sort);
+    return { ...current, sort, direction: ascending ? 'asc' : 'desc' };
+  });
   const loadMoreProducts = () => {
     if (!selected || pageInFlight.current || nextOffset === null) return;
     const version = productVersion.current;
     pageInFlight.current = true; setProductsLoading(true); setProductsError('');
-    workforceApi.products(selected.id, { limit: 30, offset: nextOffset, search, status: filter }).then(page => {
+    workforceApi.products(selected.id, { limit: 30, offset: nextOffset, ...filters }).then(page => {
       if (version !== productVersion.current) return;
+      if (nextOffset > 0 && !page.items.length) {
+        refresh();
+        return;
+      }
       setProducts(current => [...new Map([...current,...page.items].map(product => [product.id,product])).values()]);
       setProductTotal(page.total); setNextOffset(page.nextOffset);
     }).catch(error => {
@@ -193,8 +218,8 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                 selection.current++;
                 setSelected(null);
                 setDetail(null);
-                setSearch('');
-                setFilter('all');
+                setFilters({});
+                focusProducts.current = false;
                 setError('');
                 setDetailError('');
                 setBusy('');
@@ -225,7 +250,7 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
           {error || detailError}
         </p>
       )}
-      {selected && <WorkforceTimeline key={`timeline:${selected.id}`} userId={selected.id} revision={revision} products={detail?.products || []} productsLoading={!detail && !detailError} productsError={!detail && Boolean(detailError)} />}
+      {selected && <WorkforceTimeline key={`timeline:${selected.id}`} userId={selected.id} revision={revision} onShowProducts={showProducts} />}
       {selected && <WorkforcePricing key={`pricing:${selected.id}`} userId={selected.id} departments={departments} brands={brands} onSaved={refresh} />}
       {!selected ? (
         <>
@@ -313,26 +338,27 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
           <details className="rounded-2xl border border-neutral-200 bg-white p-5">
             <summary className="mb-3 cursor-pointer text-sm font-bold">Ukupni podaci zaposlenog i obračun</summary>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
-            <Metric label="Danas" value={worker.createdToday} />
-            <Metric label="Juče" value={worker.createdYesterday} />
-            <Metric label="Poslednjih 7 dana" value={worker.createdLast7Days ?? '—'} />
-            <Metric label="Ukupno dodatih" value={worker.createdTotal} />
-            <Metric label="Poslednjih 30 dana" value={worker.createdInPeriod} />
-            <Metric label="Odobrenih trenutno" value={worker.approvedCount} />
-            <Metric label="Na proveri" value={worker.pendingCount} />
+            <Metric label="Danas" onClick={() => showDays(0,0)} value={worker.createdToday} />
+            <Metric label="Juče" onClick={() => showDays(-1,-1)} value={worker.createdYesterday} />
+            <Metric label="Poslednjih 7 dana" onClick={() => showDays(-6,0)} value={worker.createdLast7Days ?? '—'} />
+            <Metric label="Ukupno dodatih" onClick={() => showProducts({})} value={worker.createdTotal} />
+            <Metric label="Poslednjih 30 dana" onClick={() => showProducts({periodStart:worker.periodStart, periodEnd:worker.periodEnd})} value={worker.createdInPeriod} />
+            <Metric label="Odobrenih trenutno" onClick={() => showProducts({status:'approved'})} value={worker.approvedCount} />
+            <Metric label="Na proveri" onClick={() => showProducts({status:'pending'})} value={worker.pendingCount} />
             <Metric
               label="Na doradi trenutno"
-              value={worker.changesRequestedCount}
+              onClick={() => showProducts({status:'changes_requested'})} value={worker.changesRequestedCount}
             />
             <Metric label="Ukupno vraćanja" value={worker.returnedTotal} />
             <Metric
               label="Različitih vraćenih artikala"
-              value={worker.returnedProductsCount}
+              onClick={() => showProducts({returned:'yes'})} value={worker.returnedProductsCount}
             />
-            <Metric label="Nepotpunih" value={worker.incompleteCount} />
-            <Metric label="Obrisanih" value={worker.deletedCount} />
+            <Metric label="Nepotpunih" onClick={() => showProducts({completeness:'incomplete'})} value={worker.incompleteCount} />
+            <Metric label="Obrisanih" onClick={() => showProducts({status:'deleted'})} value={worker.deletedCount} />
             <Metric
               label="Obračunato ukupno"
+              onClick={() => showProducts({payment:'credited'})}
               value={rsd(worker.approvedAmountMinor)}
             />
           </div>
@@ -345,50 +371,25 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
           </details>
 
           <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 p-5">
-              <h3 className="font-bold">
-                Artikli zaposlenog{' '}
-                <span className="text-neutral-400">({productTotal})</span>
+            <div className="space-y-3 border-b border-neutral-100 p-5">
+              <h3 ref={productHeading} tabIndex={-1} className="scroll-mt-40 font-bold focus:outline-none">
+                Artikli zaposlenog <span aria-live="polite" className="text-neutral-500">
+                  {productsLoading && !products.length ? '(…)' : `(${productTotal})`}
+                </span>
               </h3>
-              <div className="flex flex-wrap gap-2">
-                <label className="flex items-center gap-2 rounded-xl border px-3">
-                  <Search size={16} />
-                  <input
-                    aria-label="Pretraga artikala zaposlenog"
-                    className="w-40 py-2 text-sm outline-none"
-                    placeholder="Naziv, šifra, brend…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </label>
-                <select
-                  aria-label="Status artikala"
-                  className="rounded-xl border px-3 py-2 text-sm"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                >
-                  <option value="all">Svi statusi</option>
-                  <option value="pending">Na proveri</option>
-                  <option value="changes_requested">Na doradi</option>
-                  <option value="approved">Odobreni</option>
-                  <option value="incomplete">Nepotpuni</option>
-                  <option value="deleted">Obrisani</option>
-                </select>
-              </div>
+              <WorkforceProductFilters filters={filters} onChange={setFilters} departments={departments} brands={brands} categories={categories} />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="bg-neutral-50 text-xs uppercase text-neutral-500">
                   <tr>
                     {[
-                      'Artikal',
-                      'Naknada',
-                      'Kontrola kvaliteta',
-                      'Unos / izmena',
-                      'Akcije',
-                    ].map((h) => (
-                      <th key={h} className="p-4">
-                        {h}
+                      ['Artikal','name'], ['Naknada','fee'], ['Kontrola kvaliteta','status'], ['Unos / izmena','created'], ['Akcije',null],
+                    ].map(([label,key]) => (
+                      <th key={label} className="p-4" aria-sort={filters.sort === key ? filters.direction === 'asc' ? 'ascending' : 'descending' : undefined}>
+                        {key ? <button type="button" className="inline-flex gap-2 uppercase hover:text-emerald-700" onClick={() => sortColumn(key)}>
+                          {label} <span aria-hidden="true">{filters.sort === key ? filters.direction === 'asc' ? '↑' : '↓' : '↕'}</span>
+                        </button> : label}
                       </th>
                     ))}
                   </tr>
@@ -447,8 +448,12 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                           <>
                             {product.qualityChecks?.length ? (
                               <div className="mt-3 flex flex-wrap gap-1.5">
-                                {product.qualityChecks.map((check) => (
-                                  <span
+                                {product.qualityChecks.map((check) => {
+                                  const canFilter = Boolean(check.key && !check.complete);
+                                  const Badge = canFilter ? 'button' : 'span';
+                                  return <Badge
+                                    title={canFilter ? 'Prikaži artikle kojima nedostaje ' + check.label : undefined}
+                                    onClick={canFilter ? () => showProducts({...filters, missing:[...new Set([...(filters.missing || []),check.key])]}) : undefined}
                                     key={check.label}
                                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-medium ${
                                       check.complete
@@ -458,8 +463,8 @@ export default function WorkforcePanel({ departments = [], categories = [], bran
                                   >
                                     {check.complete ? <CheckCircle2 size={13} /> : <CircleAlert size={13} />}
                                     {check.label}
-                                  </span>
-                                ))}
+                                  </Badge>;
+                                })}
                               </div>
                             ) : (
                               <ul className="mt-2 space-y-1 text-xs text-amber-800">

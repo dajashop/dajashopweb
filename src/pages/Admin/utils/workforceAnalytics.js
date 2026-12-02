@@ -17,8 +17,10 @@ export const shiftWorkDate = (date, delta) => {
 };
 export const creationEntry = (entry) => entry.id.startsWith('product:');
 export const workOperation = (entry) => creationEntry(entry) ? 'Dodat artikal' : ({ create: 'Kreiranje', created: 'Kreiranje', update: 'Izmena', updated: 'Izmena', delete: 'Brisanje', deleted: 'Brisanje', adjust: 'Promena zalihe', quality_approved: 'Odobrenje', quality_changes_requested: 'Vraćanje na doradu' }[entry.operation] || entry.operation);
+export const activityBucket = entry => creationEntry(entry) ? 0 : entry.aggregateType === 'inventory_balance' ? 2 : ['update','updated'].includes(entry.operation) ? 1 : 3;
+export const gapBucket = seconds => seconds == null ? -1 : seconds <= 300 ? 0 : seconds <= 600 ? 1 : seconds <= 900 ? 2 : seconds <= 1800 ? 3 : 4;
 const average = (values) => values.length ? values.reduce((sum, value) => sum + Number(value), 0) / values.length : null;
-export function workforceModel({ entries = [], report, products = [], date, firstHour, hours, pause }) {
+export function workforceModel({ entries = [], report, date, firstHour, hours, pause }) {
   const inPeriod = (value) => value && workDate(value) === date && workHour(value) >= firstHour && workHour(value) < firstHour + hours;
   const all = [...entries].sort((a, b) => new Date(a.occurredAt) - new Date(b.occurredAt) || a.id.localeCompare(b.id));
   const creations = all.filter(creationEntry);
@@ -39,45 +41,16 @@ export function workforceModel({ entries = [], report, products = [], date, firs
   const growth = hourly.map((item) => ({ label: item.label, value: (cumulative += item.count) }));
   const timings = (report?.timings || []).filter((item) => inPeriod(item.finishedAt || item.startedAt));
   const measured = timings.filter((item) => item.kind === 'create' && item.status === 'completed' && item.complete);
-  const quality = [{ label: 'Odobreni', count: 0 }, { label: 'Na proveri', count: 0 }, { label: 'Na doradi', count: 0 }, { label: 'Obrisani', count: 0 }];
-  const missing = new Map();
-  const waiting = ['Do 1 dana', '1–3 dana', '3–7 dana', 'Preko 7 dana'].map((label) => ({ label, count: 0 }));
-  let unknownWaiting = 0;
-  products.forEach((product) => {
-    quality[product.deletedAt ? 3 : product.qualityReviewStatus === 'approved' ? 0 : product.qualityReviewStatus === 'changes_requested' ? 2 : 1].count++;
-    if (product.deletedAt) return;
-    product.qualityChecks?.filter((check) => !check.complete).forEach((check) => {
-      const label = check.label.replace(/\s*\(.*\)$/, '');
-      missing.set(label, (missing.get(label) || 0) + 1);
-    });
-    if (!['pending', 'changes_requested'].includes(product.qualityReviewStatus)) return;
-    const since = product.qualityReviewStatus === 'changes_requested' ? product.lastReturnedAt : product.createdAt;
-    if (!since) { unknownWaiting++; return; }
-    const days = Math.max(0, (Date.now() - new Date(since).getTime()) / 86400000);
-    waiting[days < 1 ? 0 : days < 3 ? 1 : days < 7 ? 2 : 3].count++;
-  });
-  const groups = (field) => {
-    const values = new Map();
-    products.filter((product) => inPeriod(product.createdAt)).forEach((product) => {
-      const label = product[field] || 'Neraspoređeno';
-      values.set(label, (values.get(label) || 0) + 1);
-    });
-    return [...values].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
-  };
+  const stats = report?.productStats;
   const types = [{ label: 'Kreiranja', count: periodCreations.length }, { label: 'Izmene', count: 0 }, { label: 'Zalihe', count: 0 }, { label: 'Druge akcije', count: 0 }];
-  periodEntries.filter((entry) => !creationEntry(entry)).forEach((entry) => {
-    types[entry.aggregateType === 'inventory_balance' ? 2 : ['update', 'updated'].includes(entry.operation) ? 1 : 3].count++;
-  });
+  periodEntries.filter(entry => !creationEntry(entry)).forEach(entry => { types[activityBucket(entry)].count++; });
   const histogram = ['0–5 min', '5–10 min', '10–15 min', '15–30 min', 'Preko 30 min'].map((label) => ({ label, count: 0 }));
-  intervals.forEach((value) => histogram[value <= 300 ? 0 : value <= 600 ? 1 : value <= 900 ? 2 : value <= 1800 ? 3 : 4].count++);
+  intervals.forEach((value) => histogram[gapBucket(value)].count++);
   const history = report?.daily || [];
   const previous = history.find((row) => row.date === shiftWorkDate(date, -1))?.periodCount || 0;
   const week = Array.from({ length: 7 }, (_, index) => history.find((row) => row.date === shiftWorkDate(date, -index - 1))?.periodCount || 0);
-  return { all, periodEntries, periodCreations, gaps, hourly, growth, peak, timings, measured, quality: report?.productStats?.quality || quality, types,
-    waiting: report?.productStats?.waiting || waiting,
-    unknownWaiting: report?.productStats?.unknownWaiting ?? unknownWaiting,
-    missing: report?.productStats?.missing || [...missing].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
-    brands: report?.productStats?.brands || groups('brand'), departments: report?.productStats?.departments || groups('department'), histogram, history, previous, weekAverage: average(week),
+  return { all, periodEntries, periodCreations, gaps, hourly, growth, peak, timings, measured, quality: stats?.quality || [], types, waiting: stats?.waiting || [], unknownWaiting: stats?.unknownWaiting ?? 0,
+    missing: stats?.missing || [], brands: stats?.brands || [], departments: stats?.departments || [], histogram, history, previous, weekAverage: average(week),
     activeAverage: average(measured.map((item) => item.activeSeconds)), elapsedAverage: average(measured.map((item) => item.elapsedSeconds)),
     gapAverage: average(continuous), gapMedian: continuous.length ? (continuous[Math.floor(continuous.length / 2)] + continuous[Math.floor((continuous.length - 1) / 2)]) / 2 : null,
     positions: new Map(all.map((entry, index) => [entry.id, index])) };
