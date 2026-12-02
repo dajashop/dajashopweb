@@ -4,6 +4,7 @@ import { publicPageFiles, publicPageName } from './routing/publicPages.js';
 import ClientOnly from './components/ClientOnly.jsx';
 import { AdminDashboardSkeleton } from './components/AdminSkeleton.jsx';
 import AccountSkeleton from './components/account/AccountSkeleton.jsx';
+import ProductSkeleton from './components/product/ProductSkeleton.jsx';
 import { useStorefront } from './localization/StorefrontContext.jsx';
 
 function LoadingMessage() {
@@ -69,7 +70,7 @@ export default function AppRoutes({ routePages }) {
       <Route path="/baterije" element={<Catalog department="baterije" />} />
       <Route path="/naocare" element={<Catalog department="naocare" />} />
 
-      <Route path="/product/:slug" element={<Product />} />
+      <Route path="/product/:slug" element={<Suspense fallback={<ProductSkeleton />}><Product /></Suspense>} />
       <Route path="/cart" element={<Cart />} />
       <Route path="/checkout" element={<Checkout />} />
       <Route path="/account" element={<Account />} />

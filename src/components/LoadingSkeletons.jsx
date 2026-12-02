@@ -32,13 +32,3 @@ export function CatalogSkeleton({ square = false, products = [], count = 32 }) {
     {Array.from({ length: products.length || count }, (_, index) => <ProductCardSkeleton key={index} product={products[index]} square={square} staff={Boolean(staffReady)} canDelete={isAdminEmail(user?.email)} />)}
   </div>;
 }
-export function ProductSkeleton() {
-  const { t: translateText } = useStorefront();
-
-  return <div className="loading-product" role="status" aria-label={translateText("Učitavanje proizvoda")}>
-    <div className="loading-block loading-product__image" aria-hidden="true" />
-    <div aria-hidden="true"><div className="loading-block loading-line" />
-      <div className="loading-block loading-line loading-line--short" /><div className="loading-block loading-button" />
-      <div className="loading-block loading-product__specs" /></div>
-  </div>;
-}

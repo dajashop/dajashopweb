@@ -1,12 +1,11 @@
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { productSeoDescription } from '../utils/productSeoDescription.js';
-import React, { lazy, useEffect, useMemo, useRef, useState } from 'react';
-import './Product.css';
+import React, { lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useCart } from '../hooks/useCart.js';
 import { useFlash } from '../hooks/useFlash.js';
 import { useWishlist } from '../context/WishlistProvider.jsx';
-import { ProductSkeleton } from '../components/LoadingSkeletons.jsx';
+import ProductSkeleton from '../components/product/ProductSkeleton.jsx';
 import useProduct from '../hooks/useProduct.js';
 import useRelatedProducts from '../hooks/useRelatedProducts.js';
 import useProductVariantGroup from '../hooks/useProductVariantGroup.js';
@@ -21,19 +20,15 @@ import ProductVariants from '../components/product/ProductVariants.jsx';
 import BatteryQuantityChoice from '../components/product/BatteryQuantityChoice.jsx';
 import { batteryQuantityOptions, batteryPurchaseView } from '../utils/batteryPackaging.js';
 import ProductActions from '../components/product/ProductActions.jsx';
-import ProductFeatures from '../components/product/ProductFeatures.jsx';
-import ProductTabs from '../components/product/ProductTabs.jsx';
-import ProductTrust from '../components/product/ProductTrust.jsx';
+import ProductLayout from '../components/product/ProductLayout.jsx';
+import ProductReviews from '../components/product/ProductReviews.jsx';
 import RelatedProducts from '../components/product/RelatedProducts.jsx';
-// [NOVO] Import nove komponente
-import ProductSpecs from '../components/product/ProductSpecs.jsx';
 import SEOHead from '../components/seo/SEOHead.jsx';
 import ProductJsonLd from '../components/seo/ProductJsonLd.jsx';
 import { productShareImage } from '../utils/productSeoImage.js';
 import { isProcurementUnavailable } from '../utils/productAvailability.js';
 import BreadcrumbJsonLd from '../components/seo/BreadcrumbJsonLd.jsx';
 import { seoConfig } from '../config/seo.js';
-import { visibleProductFeatures } from '../utils/catalogPresentation.js';
 import PageStatus from './PageStatus.jsx';
 import { prepareProductVariant } from '../services/products.js';
 
@@ -129,11 +124,6 @@ export default function Product() {
     }
   };
 
-  // --- [LOGIKA] Da li proizvod ima unete funkcionalnosti? ---
-  const hasFeatures = useMemo(() => {
-    return visibleProductFeatures(p?.features).length > 0;
-  }, [p]);
-
   if (loading) return <><SEOHead title={translateText("Proizvod")} keywords="" defer={false} /><ProductSkeleton /></>;
   if (error || !p)
     return <PageStatus status={error && error.status !== 404 ? 503 : 404} />;
@@ -223,59 +213,27 @@ export default function Product() {
         ]}
       />
 
-      <div className="product product-layout">
-        {/* DESNA KOLONA */}
-        <div className="product__info">
-          <ProductHeader product={purchaseView} adminTools={staffReady ? <ClientOnly><ProductAdminTools key={p.id} product={p}
-            onUpdated={(patch) => {
-              updateProduct(patch);
-              if (patch.slug && patch.slug !== slug) navigate(`/product/${patch.slug}`, { replace: true });
-            }}
-            onDeleted={() => navigate(departmentPath, { replace: true })} /></ClientOnly> : null} />
-          <ProductVariants product={p} relatedVariants={relatedVariants} onSelect={selectVariant} pendingSlug={pendingSlug}
-            onRetry={retry} retrying={retrying} />
-          <BatteryQuantityChoice product={p} quantity={purchaseQuantity} quantityInCart={batteryQuantityInCart} onChange={setBatteryQuantity} />
+      <ProductLayout product={p} gallery={<ProductGallery key={p.id} product={p} />}
+        reviews={<ProductReviews key={p.id} product={p} />}>
+        <ProductHeader product={purchaseView} adminTools={staffReady ? <ClientOnly><ProductAdminTools key={p.id} product={p}
+          onUpdated={(patch) => {
+            updateProduct(patch);
+            if (patch.slug && patch.slug !== slug) navigate(`/product/${patch.slug}`, { replace: true });
+          }}
+          onDeleted={() => navigate(departmentPath, { replace: true })} /></ClientOnly> : null} />
+        <ProductVariants product={p} relatedVariants={relatedVariants} onSelect={selectVariant} pendingSlug={pendingSlug}
+          onRetry={retry} retrying={retrying} />
+        <BatteryQuantityChoice product={p} quantity={purchaseQuantity} quantityInCart={batteryQuantityInCart} onChange={setBatteryQuantity} />
 
-          <ProductActions
-            key={p.id}
-            product={purchaseView}
-            disabled={stalePrice || insufficientBatteries || isProcurementUnavailable(p)}
-            onAdd={handleAdd}
-            onWishlist={handleWishlist}
-            isLiked={isLiked}
-          />
-
-          <div className="mobile-trust">
-            <ProductTrust department={p.department} />
-          </div>
-          {/* Tabovi (Mobilni) */}
-          <div className="mobile-only-tabs">
-            <ProductTabs product={p} hideSpecs={!hasFeatures} />
-          </div>
-
-          {/* --- GLAVNA LOGIKA PRIKAZA --- */}
-          {hasFeatures ? (
-            // 1. Ako IMA features -> Prikaži njih
-            <ProductFeatures product={p} />
-          ) : (
-            // 2. Ako NEMA features -> Prikaži Specifikacije ovde (kao zamenu)
-            <ProductSpecs product={p} />
-          )}
-          {/* ----------------------------- */}
-        </div>
-
-        {/* H1 and product information precede section headings in the document.
-            CSS keeps the gallery in its existing position on desktop and mobile. */}
-        <div className="product__gallery-container">
-          <ProductGallery key={p.id} product={p} />
-          <div className="desktop-trust">
-            <ProductTrust department={p.department} />
-          </div>
-          <div className="desktop-only-tabs">
-            <ProductTabs product={p} hideSpecs={!hasFeatures} />
-          </div>
-        </div>
-      </div>
+        <ProductActions
+          key={p.id}
+          product={purchaseView}
+          disabled={stalePrice || insufficientBatteries || isProcurementUnavailable(p)}
+          onAdd={handleAdd}
+          onWishlist={handleWishlist}
+          isLiked={isLiked}
+        />
+      </ProductLayout>
 
       <div className="container" ref={relatedAnchor}>
         <RelatedProducts currentProduct={p} allProducts={relatedProducts} />

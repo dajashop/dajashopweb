@@ -39,6 +39,19 @@ export function cachedResource(key, fresh = false) {
   if (!entry || Date.now() >= (fresh ? entry.freshUntil : entry.retainUntil)) return null;
   return entry.value;
 }
+
+// Listing cards can size a placeholder while product details are being fetched.
+// They must never satisfy a detail request or enable a purchase.
+export function cachedLayoutCard(slug, variant, includeAdmin) {
+  for (const key of [...entries.keys()].reverse()) {
+    if (!key.startsWith('listing:') && !key.startsWith('related:') && !(includeAdmin && key.startsWith('admin:'))) continue;
+    const value = cachedResource(key);
+    const items = Array.isArray(value) ? value : value?.items;
+    const card = items?.find(item => item.slug === slug && (!variant || item.variantId === variant));
+    if (card) return card;
+  }
+  return null;
+}
 export function rememberResource(key, value, persist = true) {
   if (typeof window === 'undefined' || value == null || value.redirectTo) return;
   const meta = value._catalogCache;

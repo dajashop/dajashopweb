@@ -5,12 +5,10 @@ import './ProductTabs.css';
 import { descriptionHtml } from '../description.js';
 import '../rich-description.css';
 import ProductSpecs from './ProductSpecs.jsx';
-// [NOVO] Importujemo recenzije
-import ProductReviews from './ProductReviews.jsx';
 import { commerceSeoConfig } from '../../config/seo.js';
 
 
-export default function ProductTabs({ product, hideSpecs = false }) {
+export default function ProductTabs({ product, hideSpecs = false, reviews }) {
   const { t: translateText, money, language } = useStorefront();
 
   const [selectedTab, setActiveTab] = useState('desc');
@@ -72,7 +70,7 @@ export default function ProductTabs({ product, hideSpecs = false }) {
         {/* [NOVO] RECENZIJE */}
         <section hidden={activeTab !== 'reviews'}>
           <h2 className="sr-only">{translateText("Recenzije proizvoda")}</h2>
-          <ProductReviews key={product.id} product={product} />
+          {reviews}
         </section>
 
         {/* ISPORUKA */}

@@ -31,6 +31,20 @@ function cached(cache, key, fresh = false) {
   return entry && Date.now() < (fresh ? entry.freshUntil : entry.expires) ? entry.data : null;
 }
 
+export function cachedSearchLayoutCard(slug, variant, staffScope) {
+  const matches = item => item?.slug === slug && (!variant || item.variantId === variant);
+  for (const cache of [suggestionsCache, pagesCache]) {
+    for (const [key, entry] of [...cache].reverse()) {
+      if (entry.scope && entry.scope !== staffScope) continue;
+      const data = cached(cache, key);
+      const card = data?.items?.find(matches) || data?.recommendations?.find(matches)
+        || data?.similar?.find(item => matches(item.product))?.product;
+      if (card) return card;
+    }
+  }
+  return null;
+}
+
 function requestKey(params, staffScope) {
   return JSON.stringify([{ ...params, q: params.q.toLowerCase() }, staffScope]);
 }

@@ -6,7 +6,7 @@ import Link from '../ProductLink.jsx';
 import { batteryPackaging } from '../../utils/batteryPackaging.js';
 import './ProductVariants.css';
 
-export default function ProductVariants({ product, relatedVariants, onSelect, pendingSlug, onRetry, retrying }) {
+export default function ProductVariants({ product, relatedVariants, onSelect, pendingSlug, onRetry, retrying, loading = false }) {
   const { t: translateText, money } = useStorefront();
   const packs = Boolean(batteryPackaging(product));
 
@@ -36,8 +36,8 @@ export default function ProductVariants({ product, relatedVariants, onSelect, pe
               event.preventDefault();
               if (variant.id !== product.id) onSelect(variant);
             }}>
-            <ProgressiveImage src={variant.thumbnailUrl || variant.images?.[0]?.thumb || variant.images?.[0]?.url || variant.image}
-              alt={translateText(variant.name)} className="variant-img" loading={index < 4 ? 'eager' : 'lazy'} decoding="async" />
+            {loading ? <span className="variant-img" /> : <ProgressiveImage src={variant.thumbnailUrl || variant.images?.[0]?.thumb || variant.images?.[0]?.url || variant.image}
+              alt={translateText(variant.name)} className="variant-img" loading={index < 4 ? 'eager' : 'lazy'} decoding="async" />}
             {packs && batteryPackaging(variant) && <span className="battery-pack-option-copy">
               <strong>{translateText(batteryPackaging(variant).box ? 'Cela kutija — {count} komada' : '{count} komada', { count: batteryPackaging(variant).quantity })}</strong>
               {variant.attributes?.hemijski_sastav_baterije === 'Ni-MH' && <span>

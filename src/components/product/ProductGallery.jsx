@@ -7,7 +7,7 @@ import { PRODUCT_GALLERY_SIZES, productGallerySrcSet } from '../../utils/product
 const ImageGalleryModal = import.meta.env.SSR ? () => null : lazy(() => import('../modals/ImageGalleryModal.jsx'));
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import './ProductGallery.css';
-export default function ProductGallery({ product }) {
+export default function ProductGallery({ product, loading = false }) {
   const { t: translateText } = useStorefront();
 
   const [activeIndex, setActiveIndex] = useState(0);
@@ -108,7 +108,7 @@ export default function ProductGallery({ product }) {
 
       {/* Glavni Prikaz */}
       <div className="product__main-view card relative group">
-        {activeItem?.type === '3d' ? (
+        {loading ? null : activeItem?.type === '3d' ? (
           <div className="view-3d-wrapper" data-lenis-prevent>
             <ClientOnly><Watch3DViewer modelUrl={activeItem.src} /></ClientOnly>
           </div>
@@ -152,7 +152,7 @@ export default function ProductGallery({ product }) {
                 onClick={() => setActiveIndex(item.mediaIndex)}
                 className={`thumb-btn ${isActive ? 'is-active' : ''}`}
               >
-                {item.type === '3d' ? (
+                {loading ? null : item.type === '3d' ? (
                   <div className="thumb-icon">
                     <Box size={20} strokeWidth={1.5} />
                     <span>{translateText("3D")}</span>
