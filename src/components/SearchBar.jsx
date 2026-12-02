@@ -52,8 +52,9 @@ export default function SearchBar() {
   function runSearch(value, exact = false) {
     const query = value.trim();
     if (query.length < 2) return;
-    rememberSearch(query, staffScope);
-    go(searchResultsHref(query, exact, preferDepartment));
+    const href = searchResultsHref(query, exact, preferDepartment);
+    rememberSearch(query, staffScope, href);
+    go(href);
   }
   function submit() { runSearch(q, literal); }
   function typeQuery(event) {
@@ -63,7 +64,11 @@ export default function SearchBar() {
     setQ(event.target.value);
   }
   function clear() { setLiteral(false); setQ(''); setActive(-1); (mobile && open ? mobileInput : inputRef).current?.focus({ preventScroll: true }); }
-  function correct(value) { setLiteral(false); setQ(value); setActive(-1); (mobile && open ? mobileInput : inputRef).current?.focus({ preventScroll: true }); }
+  function correct(value, exact = false) {
+    rememberSearch(value, staffScope, searchResultsHref(value, exact, preferDepartment));
+    setLiteral(exact); setQ(value); setActive(-1);
+    (mobile && open ? mobileInput : inputRef).current?.focus({ preventScroll: true });
+  }
   function onKeyDown(event) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); dismiss(); return; }
@@ -177,9 +182,9 @@ export default function SearchBar() {
   const content = <SearchSuggestions preferDepartment={preferDepartment} previewPhrases={previewPhrases} data={data} loading={loading} error={error} retry={retry} query={q}
     recommendations={data?.recommendations||[]}
     recent={recent} preferencesAllowed={preferencesAllowed} onForget={value => forgetSearch(value, staffScope)}
-    onProductSelect={() => rememberSearch(q, staffScope)}
+    onRemember={(label, href) => rememberSearch(label, staffScope, href)}
     onPrivacySettings={() => { close(); openSettings(); }}
-    onSearch={runSearch} onNavigate={go} onCorrect={correct} onLiteral={()=>setLiteral(true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
+    onSearch={runSearch} onNavigate={go} onCorrect={correct} onLiteral={() => correct(q, true)} literal={literal} active={active} onActive={setActive} idPrefix={id} />;
   return <>
     <div ref={anchor} className={`searchNeo ${open ? 'is-focused' : ''} ${hasValue ? 'has-value' : ''}`} tabIndex={-1}>
       <Search className="s2__leading" size={18} aria-hidden="true" />

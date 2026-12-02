@@ -12,6 +12,17 @@ const key = 'dajashop_recent_searches_v1';
 const emptyList = [];
 const lifetime = 30 * 86400_000;
 const eventName = 'daja:recent-searches';
+function localDestination(href) {
+  return typeof href === 'string' && href.startsWith('/') && !href.startsWith('//') &&
+    !/[\\\u0000-\u001f]/.test(href);
+}
+
+export function recentSearchKey({ q, href }) {
+  if (href && !href.startsWith('/search?')) return href;
+  const params = new URLSearchParams(href?.split('?')[1]);
+  params.set('q', q.trim().toLocaleLowerCase('sr'));
+  return '/search?' + params.toString();
+}
 // Staff queries can refer to hidden products. Keep them only in this tab's memory.
 let staffHistory;
 if (typeof window !== 'undefined') {
@@ -45,8 +56,9 @@ function entries() {
       .filter(
         (item) =>
           typeof item?.q === 'string' &&
-          item.q.length >= 2 &&
+          item.q.length >= (item.href ? 1 : 2) &&
           item.q.length <= 120 &&
+          (item.href === undefined || localDestination(item.href)) &&
           Number.isFinite(item.at) &&
           item.at <= now &&
           item.at + lifetime > now,
@@ -62,7 +74,6 @@ function entries() {
     return [];
   }
 }
-const same = (a, b) => a.trim().toLocaleLowerCase('sr') === b.trim().toLocaleLowerCase('sr');
 function save(list) {
   if (!isPreferenceStorageAllowed()) return;
   if (list.length) writeStoredValue(key, JSON.stringify(list), 'preferences');
@@ -72,15 +83,15 @@ function save(list) {
 function latestSearches(items) {
   const list = [];
   for (const item of items.sort((a, b) => b.at - a.at)) {
-    if (item.at + lifetime > Date.now() && !list.some(other => same(other.q, item.q))) list.push(item);
+    if (item.at + lifetime > Date.now() && !list.some(other => recentSearchKey(other) === recentSearchKey(item))) list.push(item);
     if (list.length === 5) break;
   }
   return list;
 }
-export function rememberSearch(text, staffScope = null) {
+export function rememberSearch(text, staffScope = null, href) {
   const q = text.trim().slice(0, 120);
-  if (q.length < 2 || !isPreferenceStorageAllowed()) return;
-  const item = { q, at: Date.now() };
+  if (!q || (!href && q.length < 2) || (href && !localDestination(href)) || !isPreferenceStorageAllowed()) return;
+  const item = { q, href, at: Date.now() };
   if (staffScope) {
     const previous = staffHistory?.scope === staffScope ? staffHistory.list : emptyList;
     staffHistory = { scope: staffScope, list: latestSearches([item, ...previous]) };
@@ -89,11 +100,12 @@ export function rememberSearch(text, staffScope = null) {
   }
   withHistoryLock(() => save(latestSearches([item, ...entries()])));
 }
-export function forgetSearch(q, staffScope = null) {
+export function forgetSearch(item, staffScope = null) {
+  const keep = (other) => item && recentSearchKey(other) !== recentSearchKey(item);
   if (staffScope && staffHistory?.scope === staffScope) {
-    staffHistory.list = q === undefined ? [] : staffHistory.list.filter(item => !same(item.q, q));
+    staffHistory.list = staffHistory.list.filter(keep);
   }
-  withHistoryLock(() => save(q === undefined ? [] : entries().filter((item) => !same(item.q, q))));
+  withHistoryLock(() => save(entries().filter(keep)));
 }
 export function useRecentSearches(open, staffScope = null) {
   const [recent, setRecent] = useState(null);
@@ -118,7 +130,7 @@ export function useRecentSearches(open, staffScope = null) {
         const list = staffScope && staffHistory?.scope === staffScope
           ? latestSearches([...staffHistory.list, ...saved]) : saved;
         setRecent(previous => previous?.scope === staffScope && previous.list.length === list.length &&
-          list.every((item, i) => item.q === previous.list[i].q && item.at === previous.list[i].at)
+          list.every((item, i) => item.q === previous.list[i].q && item.href === previous.list[i].href && item.at === previous.list[i].at)
           ? previous : { scope: staffScope, list });
         if (list.length) {
           const expiry = Math.min(readConsentRecord()?.expiresAt ?? Infinity, ...list.map(item => item.at + lifetime));

@@ -6,7 +6,7 @@ import useCatalogSearch from '../hooks/useCatalogSearch.js';
 import { isAdminEmail } from '../services/dajaPlatform.js';
 import { rememberSearch } from '../services/recentSearches.js';
 import { backgroundCatalogAllowed } from '../services/catalogPreparation.js';
-import { searchProductHref } from '../utils/searchProductHref.js';
+import { searchProductHref, searchProductLabel } from '../utils/searchProductHref.js';
 import { configuredFilterChips } from '../utils/filterConfiguration.js';
 import { applySearchFilters, clearSearchFilters, createSearchFilters, searchDepartments, searchRanges } from '../utils/searchResultFilters.js';
 import CatalogListingLayout from '../components/CatalogListingLayout.jsx';
@@ -81,7 +81,7 @@ export default function SearchResults() {
     if (value) next.set(key, value); else next.delete(key);
     if (key === 'q') {
       next.delete('literal');
-      if (value) rememberSearch(value, staffScope);
+      if (value) rememberSearch(value, staffScope, '/search?' + next.toString());
     }
     setParams(next);
   }
@@ -129,7 +129,8 @@ export default function SearchResults() {
   function cards(products, reasons) {
     return <div className="product-grid">{products.map((product, index) => {
       const card = <ProductCard key={product.id} p={product} priority={!reasons && index < 4}
-        productHref={searchProductHref(product)} showPurchase={product.isVisible !== false} />;
+        productHref={searchProductHref(product)} showPurchase={product.isVisible !== false}
+        onProductOpen={() => rememberSearch(searchProductLabel(product), staffScope, searchProductHref(product))} />;
       if (!showStock && !reasons) return card;
       return <div key={product.id}>{card}
         {showStock && <small className={product.inStock ? 'text-emerald-700' : 'text-neutral-500'}>{t(product.inStock ? 'Na stanju' : 'Nema na stanju')}</small>}
