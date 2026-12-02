@@ -1,40 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { mediaProcessingApi } from '../../../services/dajaPlatform.js';
 
 const variants = [['avif', 'Veliki AVIF'], ['webp', 'Veliki WebP'], ['avifThumb', 'Mali AVIF'], ['webpThumb', 'Mali WebP']];
 const field = 'w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm';
 const button = 'rounded-lg border border-neutral-200 px-3 py-2 text-sm font-semibold disabled:opacity-50';
 
-export default function MediaWorkerSettings({ canManage }) {
-  const [status, setStatus] = useState(null);
+export default function MediaWorkerSettings({ canManage, status, onSaved }) {
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  const [offline, setOffline] = useState(false);
-  useEffect(() => {
-    let active = true;
-    let timer;
-    let running = false;
-    async function refresh() {
-      clearTimeout(timer);
-      if (!active || running || document.hidden) return;
-      running = true;
-      try {
-        const next = await mediaProcessingApi.worker();
-        if (!active) return;
-        setStatus(next);
-        setOffline(false);
-      } catch {
-        if (active) setOffline(true);
-      } finally {
-        running = false;
-        if (active && !document.hidden) timer = setTimeout(refresh, 30_000);
-      }
-    }
-    void refresh();
-    document.addEventListener('visibilitychange', refresh);
-    return () => { active = false; clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
-  }, []);
   const profile = draft ?? status?.profile;
   const update = (key, name, value) =>
     setDraft({ ...profile, [key]: { ...profile[key], [name]: value } });
@@ -44,8 +18,8 @@ export default function MediaWorkerSettings({ canManage }) {
     setSaving(true);
     setMessage('');
     try {
-      const { profile: saved } = await mediaProcessingApi.saveWorker(draft);
-      setStatus(current => ({ ...current, profile: saved }));
+      await mediaProcessingApi.saveWorker(draft);
+      onSaved();
       setDraft(null);
       setMessage('Podešavanja su sačuvana i važe od sledeće slike.');
     } catch (error) { setMessage(error.message || 'Podešavanja nisu sačuvana.'); }
@@ -56,9 +30,9 @@ export default function MediaWorkerSettings({ canManage }) {
     new Date(status.renderErrorAt) > new Date(status.renderCompletedAt));
   return <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
     <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold" aria-live="polite">
-      <span>DAJA računar · {offline || !status ? 'stanje nije dostupno' : !status.pcEnabled ? 'nije podešen' :
+      <span>DAJA računar · {!status ? 'stanje nije dostupno' : !status.pcEnabled ? 'nije podešen' :
         status.profile.paused ? 'pauziran' : status.pcOnline ? 'povezan' : 'van mreže'}</span>
-      <span>Render · {offline || !status ? 'stanje nije dostupno' : !status.renderOnline ? 'nema svežeg signala' :
+      <span>Render · {!status ? 'stanje nije dostupno' : !status.renderOnline ? 'nema svežeg signala' :
         renderFailed ? 'poslednja obrada prijavila grešku' : 'rezerva 03:00–07:00 (posle 7 dana)'}</span>
     </div>
     {canManage && profile && <details className="mt-3 border-t border-neutral-200 pt-3">

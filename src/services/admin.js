@@ -48,7 +48,6 @@ export const ordersService = {
     function change(delay = 15_000) { dirty = true; batch.schedule(delay); }
     const wake = () => {
       if (document.hidden && inFlight) { dirty = true; inFlight.abort(); }
-      if (!document.hidden && dirty) batch.schedule(0);
     };
     const stopRealtime = subscribeRealtime(
       ['orders.created', 'orders.updated', 'orders.list.updated','orders.details.updated'],
@@ -57,7 +56,6 @@ export const ordersService = {
     const stopSupplier = subscribeStaffCatalogRealtime(event => {
       if (pendingSupplier && event?.event === 'supplier.queue.updated') change();
     });
-    change(0);
     document.addEventListener('visibilitychange', wake);
     return () => {
       cancelled = true;

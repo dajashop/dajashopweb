@@ -36,16 +36,12 @@ export default function VariantGroupsPanel({ onDirtyChange }) {
       catch (err) { if (mounted) setError(err.message); }
       finally { if (mounted) setLoading(false); }
     };
-    let dirty = true;
-    const batch = visibleAdminRefresh(async () => { dirty = false; await load(); });
-    const change = (delay = 15_000) => { dirty = true; batch.schedule(delay); };
-    const resume = () => { if (dirty && !document.hidden) batch.schedule(0); };
+    const batch = visibleAdminRefresh(load);
+    const change = batch.schedule;
     const stop = subscribeStaffCatalogRealtime(event => {
       if (['catalog.variant-groups.updated','product.updated'].includes(event.event)) change();
     }, undefined, reason => { if (reason === 'connect') change(0); });
-    change(0);
-    document.addEventListener('visibilitychange', resume);
-    return () => { mounted = false; batch.stop(); stop(); document.removeEventListener('visibilitychange', resume); };
+    return () => { mounted = false; batch.stop(); stop(); };
   }, []);
   useEffect(() => {
     if (!dirty) return undefined;

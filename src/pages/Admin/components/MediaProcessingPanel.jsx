@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { BellRing, ImageIcon, Loader2, RefreshCw, Check, ExternalLink, X, Download, Search } from 'lucide-react';
-import { mediaProcessingApi, adminCatalogApi } from '../../../services/dajaPlatform.js';
+import { mediaProcessingApi, adminCatalogApi, subscribeStaffCatalogRealtime } from '../../../services/dajaPlatform.js';
 import { useStorefront } from '../../../localization/StorefrontContext.jsx';
 import { createPortal } from 'react-dom';
+import { visibleAdminRefresh } from '../../../services/visibleAdminRefresh.js';
 import { requestDeadline } from '../../../utils/requestDeadline.js';
 import MediaWorkerSettings from './MediaWorkerSettings.jsx';
 
@@ -47,59 +48,100 @@ export default function MediaProcessingPanel({ visible, canRetry, canManageWorke
   useEffect(() => {
     let cancelled = false;
     let inFlight;
-    let dirty = false;
-    let timer;
-    async function load() {
-      window.clearTimeout(timer);
-      if (cancelled || document.hidden) return;
-      if (inFlight) {
-        dirty = true;
-        return;
-      }
+    let expiryTimer;
+    let expiresAt = Infinity;
+    let summaryDirty = true;
+    let listDirty = visible;
+    let mediaRevision;
+    let catalogRevision;
+
+    const batch = visibleAdminRefresh(async () => {
+      const readSummary = summaryDirty;
+      const readList = listDirty && visible;
+      if (!readSummary && !readList) return;
+      summaryDirty = listDirty = false;
       const controller = new AbortController();
       inFlight = controller;
       const deadline = requestDeadline(20_000, controller.signal);
-      const signal = deadline.signal;
       try {
-        const next = await mediaProcessingApi.summary(signal);
-        if (cancelled) return;
-        setSummary(next);
-        onSummary?.(next);
-        setUpdatedAt(Date.now());
-        if (next.unread > 0 && next.latestEventKey !== lastToast.current) {
-          lastToast.current = next.latestEventKey;
-          if (!visible) setToast(true);
+        if (readSummary) {
+          const next = await mediaProcessingApi.summary(deadline.signal);
+          if (cancelled || controller.signal.aborted) return;
+          // Compatible with servers still serving the previous summary shape.
+          if (visible && !next.worker) next.worker = await mediaProcessingApi.worker();
+          if (cancelled || controller.signal.aborted) return;
+          setSummary(next);
+          onSummary?.(next);
+          setUpdatedAt(Date.now());
+          if (next.unread > 0 && next.latestEventKey !== lastToast.current) {
+            lastToast.current = next.latestEventKey;
+            if (!visible) setToast(true);
+          }
+          clearTimeout(expiryTimer);
+          expiresAt = Date.parse(next.nextLeaseExpiry) || Infinity;
+          if (Number.isFinite(expiresAt) && (!visible || autoRefresh)) {
+            expiryTimer = setTimeout(() => invalidate(0), Math.max(250, expiresAt - Date.now() + 250));
+          }
         }
-        if (visible) {
-          const details = await mediaProcessingApi.list(JSON.parse(queryKey), signal);
-          if (cancelled) return;
+        if (readList && !document.hidden) {
+          const details = await mediaProcessingApi.list(JSON.parse(queryKey), deadline.signal);
+          if (cancelled || controller.signal.aborted) return;
           setList({ ...details, queryKey });
         }
         setError('');
       } catch (caught) {
-        if (!cancelled) setError(caught.message || t('Obaveštenja o slikama trenutno nisu dostupna.'));
+        summaryDirty ||= readSummary;
+        listDirty ||= readList;
+        if (!cancelled && !controller.signal.aborted) setError(caught.message || t('Obaveštenja o slikama trenutno nisu dostupna.'));
       } finally {
         deadline.dispose();
         inFlight = undefined;
-        if (!cancelled && !document.hidden) {
-          if (dirty) {
-            dirty = false;
-            void load();
-          } else if (!visible || autoRefresh) {
-            timer = window.setTimeout(load, 30_000);
-          }
-        }
       }
+    });
+
+    function invalidate(delay) {
+      summaryDirty = true;
+      listDirty = visible;
+      batch.schedule(delay);
     }
-    void load();
-    document.addEventListener('visibilitychange', load);
-    window.addEventListener('daja:media-status-changed', load);
+    const localChange = () => invalidate();
+    const visibility = () => {
+      if (document.hidden && inFlight) {
+        summaryDirty = true;
+        listDirty = visible;
+        inFlight.abort();
+      }
+    };
+    const stop = subscribeStaffCatalogRealtime(event => {
+      if (visible && autoRefresh && event.event === 'admin.catalog.updated') {
+        catalogRevision = event.data?.catalogRevision;
+        listDirty = true;
+        batch.schedule();
+      }
+    }, undefined, (reason, snapshot) => {
+      if (reason !== 'connect') return;
+      if (!snapshot?.mediaRevision || mediaRevision !== snapshot.mediaRevision || Date.now() >= expiresAt) {
+        summaryDirty = true;
+        listDirty = visible;
+      }
+      if (visible && (!snapshot?.catalogRevision || catalogRevision !== snapshot.catalogRevision)) listDirty = true;
+      mediaRevision = snapshot?.mediaRevision;
+      catalogRevision = snapshot?.catalogRevision;
+      if (summaryDirty || listDirty) batch.schedule(0);
+    }, event => {
+      mediaRevision = event.data?.mediaRevision;
+      if (!visible || autoRefresh) invalidate();
+    });
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('daja:media-status-changed', localChange);
     return () => {
       cancelled = true;
+      stop();
+      batch.stop();
+      clearTimeout(expiryTimer);
       inFlight?.abort();
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', load);
-      window.removeEventListener('daja:media-status-changed', load);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('daja:media-status-changed', localChange);
     };
   }, [visible, queryKey, refreshVersion, t, onSummary, autoRefresh]);
 
@@ -190,7 +232,7 @@ export default function MediaProcessingPanel({ visible, canRetry, canManageWorke
     <div className="border-b border-neutral-100 p-5 sm:p-6">
       <h2 className="flex items-center gap-2 text-xl font-bold"><BellRing size={22} />{t('Slike')}</h2>
       <p className="mt-1 text-sm text-neutral-500">{t('Render preuzima slike koje čekaju najmanje sedam dana ako računar nije bio dostupan sedam dana. Rezerva radi od 03:00 do 07:00.')}</p>
-      <MediaWorkerSettings canManage={canManageWorker} />
+      <MediaWorkerSettings canManage={canManageWorker} status={summary?.worker} onSaved={refresh} />
       {studio?.seenAt && !studioProblems && <p className="mt-2 text-sm text-neutral-600">
         Donji DAJA Studio je povezan · poslednji signal {date(studio.seenAt)}
       </p>}

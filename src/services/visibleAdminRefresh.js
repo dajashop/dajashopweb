@@ -20,7 +20,19 @@ export function visibleAdminRefresh(read) {
     try { await read(); }
     finally { running = false; arm(); }
   }
-  return { schedule, stop() { stopped = true; clearTimeout(timer); } };
+  // Every subscriber reconciles after rejoining its staff rooms. A timer left
+  // over from the previous foreground session must not race that catch-up.
+  const pause = () => {
+    if (!document.hidden) return;
+    clearTimeout(timer);
+    due = Infinity;
+  };
+  document.addEventListener('visibilitychange', pause);
+  return { schedule, stop() {
+    stopped = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', pause);
+  } };
 }
 
 export function onPageVisibility(listener) {

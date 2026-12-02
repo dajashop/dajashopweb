@@ -98,21 +98,14 @@ export default function HamburgerMenu({
     };
 
     const batch = visibleAdminRefresh(refreshUnread);
-    let dirty = true;
-    const resume = () => { if (document.hidden) dirty = true; else if (dirty) { dirty = false; batch.schedule(0); } };
-    const change = () => { dirty = document.hidden; batch.schedule(); };
     const unsubscribe = subscribeRealtime(
-      ['orders.created', 'orders.updated','orders.list.updated'], change, undefined, connected => {
-        if (connected) { dirty = true; resume(); }
-      },
+      ['orders.created', 'orders.updated', 'orders.list.updated'],
+      () => batch.schedule(), undefined, connected => { if (connected) batch.schedule(0); },
     );
-    batch.schedule(0);
-    document.addEventListener('visibilitychange', resume);
 
     return () => {
       cancelled = true;
       batch.stop();
-      document.removeEventListener('visibilitychange', resume);
       unsubscribe?.();
     };
   }, [isAdmin, onUnreadOrdersChange]);

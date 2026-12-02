@@ -432,18 +432,14 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
       refreshPending.current = true;
       batch.schedule(delay);
     }
-    const resume = () => { if (!document.hidden && refreshPending.current) batch.schedule(0); };
     const stop = subscribeStaffCatalogRealtime(event => {
       if (['supplier.state.updated','supplier.queue.updated','admin.catalog.updated','admin.lookup.updated'].includes(event?.event)) invalidate();
     }, undefined, reason => { if (reason === 'connect') invalidate(0); });
-    invalidate(0);
-    document.addEventListener('visibilitychange', resume);
     return () => {
       batch.stop();
       stop();
       ++serial.current;
       loadController.current?.abort();
-      document.removeEventListener('visibilitychange', resume);
     };
   }, [load]);
   useEffect(() => {

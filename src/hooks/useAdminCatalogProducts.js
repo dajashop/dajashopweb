@@ -251,8 +251,7 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
       batch.schedule(delay);
     }
     const wake = () => {
-      if (!document.hidden) queue(true, true, 0);
-      else for (const view of cache.current.values()) view.request?.abort();
+      if (document.hidden) for (const view of cache.current.values()) view.request?.abort();
     };
     const supplierChange = () => queue(false, true);
     const onLocalChange = ({ detail }) => {
@@ -275,18 +274,15 @@ export default function useAdminCatalogProducts({ search, fields, productsVisibl
     const unsubscribeStaff = subscribeStaffCatalogRealtime(event => {
       if (['admin.catalog.updated','product.updated','catalog.taxonomy.updated','catalog.variant-groups.updated'].includes(event?.event)) queue(true, false);
       if (event?.event === 'supplier.state.updated') supplierChange();
-    }, undefined, reason => reason === 'connect' ? wake() : queue(true, false));
+    }, undefined, reason => reason === 'connect' ? queue(true, true, 0) : queue(true, false));
     window.addEventListener('daja:products-changed', onLocalChange);
     window.addEventListener('daja:supplier-refresh', supplierChange);
-    window.addEventListener('online', wake);
     document.addEventListener('visibilitychange', wake);
-    wake();
     return () => {
       batch.stop();
       unsubscribeStaff();
       window.removeEventListener('daja:products-changed', onLocalChange);
       window.removeEventListener('daja:supplier-refresh', supplierChange);
-      window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', wake);
     };
   }, [enabled, selected, full, ready, fullReady, productsVisible, completeVisible, sync, contributor]);

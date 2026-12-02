@@ -135,8 +135,7 @@ export default function useWorkforceProducts(userId, filters, onChange) {
     active.current = {
       invalidate,
       visibility: () => {
-        if (document.hidden) { controller?.abort(); return; }
-        invalidate(undefined, undefined, 0);
+        if (document.hidden) controller?.abort();
       },
       retry: () => run(failed || (loaded ? 'sync' : 'first')),
       more: () => {
@@ -171,14 +170,12 @@ export default function useWorkforceProducts(userId, filters, onChange) {
           active.current?.invalidate();
       },
       undefined,
-      reason => reason === 'connect' ? wake() : active.current?.invalidate(),
+      reason => active.current?.invalidate(undefined, undefined, reason === 'connect' ? 0 : 15_000),
     );
-    window.addEventListener('online', wake);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('daja:products-changed', localChange);
     return () => {
       stop();
-      window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('daja:products-changed', localChange);
     };

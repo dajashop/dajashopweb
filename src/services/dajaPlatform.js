@@ -25,6 +25,7 @@ let publicCatalogCloseTimer;
 const publicCatalogListeners = new Set();
 let staffCatalogSocket = null;
 let staffCatalogGeneration = 0;
+let staffReadySnapshot;
 const staffCatalogListeners = new Set();
 const specificationChoicesCache = new Map();
 const specificationChoicesTtlMs = 2 * 60 * 60_000;
@@ -109,14 +110,24 @@ function applyListingBatch(event) {
 
 // A transport connection can open before asynchronous staff authentication
 // joins the organization rooms. Reconcile once the server confirms membership.
-function onStaffReady(socket, callback) {
+function staffReconciliation(callback) {
   let fallback;
-  socket.on('connect', () => {
+  const ready = snapshot => {
     clearTimeout(fallback);
-    fallback = setTimeout(callback, 3000);
-  });
-  socket.on('staff.ready', () => { clearTimeout(fallback); callback(); });
-  socket.on('disconnect', () => clearTimeout(fallback));
+    if (!document.hidden) callback?.(snapshot);
+  };
+  // The room acknowledgement normally wins. If the socket is unavailable,
+  // still reconcile once on return. A later join covers the disconnected gap.
+  const wait = () => {
+    clearTimeout(fallback);
+    if (callback && !document.hidden) fallback = setTimeout(ready, 5000);
+  };
+  document.addEventListener('visibilitychange', wait);
+  wait();
+  return { ready, stop() {
+    clearTimeout(fallback);
+    document.removeEventListener('visibilitychange', wait);
+  } };
 }
 
 function ensureStaffCatalogSocket() {
@@ -130,18 +141,29 @@ function ensureStaffCatalogSocket() {
   staffCatalogSocket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ token: `Bearer ${getStaffAccessToken() || ''}` }));
   // A disconnected tab can miss invalidations. Never reuse a snapshot from
   // before the connection changed.
-  onStaffReady(staffCatalogSocket, () => {
+  staffCatalogSocket.on('staff.ready', snapshot => {
+    staffReadySnapshot = snapshot || {};
     specificationChoicesCache.clear();
-    staffCatalogListeners.forEach(listener => listener.onInvalidate?.('connect'));
+    staffCatalogListeners.forEach(listener => listener.reconciliation.ready(staffReadySnapshot));
   });
-  staffCatalogSocket.on('disconnect', () => specificationChoicesCache.clear());
+  staffCatalogSocket.on('disconnect', () => {
+    staffReadySnapshot = undefined;
+    specificationChoicesCache.clear();
+  });
   staffCatalogSocket.on('catalog.listings.updated', event => {
     applyListingBatch(event);
     staffCatalogListeners.forEach(listener => listener.onInvalidate?.('listings'));
   });
   for (const channel of ['admin.lookup.updated','admin.catalog.updated','supplier.state.updated','supplier.queue.updated']) {
-    staffCatalogSocket.on(channel, event => staffCatalogListeners.forEach(listener => listener.onEvent(event)));
+    staffCatalogSocket.on(channel, event => {
+      if (staffReadySnapshot && channel === 'admin.catalog.updated') staffReadySnapshot.catalogRevision = event.data?.catalogRevision;
+      staffCatalogListeners.forEach(listener => listener.onEvent(event));
+    });
   }
+  staffCatalogSocket.on('admin.media.updated', event => {
+    if (staffReadySnapshot) staffReadySnapshot.mediaRevision = event.data?.mediaRevision;
+    staffCatalogListeners.forEach(listener => listener.onMedia?.(event));
+  });
   staffCatalogSocket.on('product.updated', (event) => {
     staffCatalogListeners.forEach((candidate) => candidate.onEvent(event));
   });
@@ -1033,7 +1055,6 @@ export function createCollectionService(collectionName) {
   let inFlight = null;
   let snapshotGeneration = -1;
   let batch;
-  let resume;
   let revision;
 
   const notify = (items) => {
@@ -1068,31 +1089,26 @@ export function createCollectionService(collectionName) {
   };
   const startRealtime = () => {
     if (stopRealtime) return;
-    let dirty = false;
     const currentBatch = visibleAdminRefresh(async () => {
       const generation = staffCatalogGeneration;
-      dirty = false;
       const versions = await lookupVersions().catch(() => null);
       if (generation !== staffCatalogGeneration || batch !== currentBatch || !subscribers.size) return;
-      if (document.hidden) { dirty = true; return; }
+      if (document.hidden) return;
       const next = versions ? versions[collectionName] ?? '0' : null;
       if (next !== null && revision === next && snapshotGeneration === generation) return;
       try {
         await refreshAfterWrite();
         if (generation === staffCatalogGeneration) revision = next;
-      } catch { dirty = true; }
+      } catch { /* refresh() already notified subscribers. */ }
     });
     batch = currentBatch;
-    resume = () => { if (!document.hidden && (dirty || snapshotGeneration !== staffCatalogGeneration)) batch.schedule(0); };
-    document.addEventListener('visibilitychange', resume);
     stopRealtime = subscribeStaffCatalogRealtime((event) => {
       const collections = event?.data?.collections ?? event?.collections;
       if (event?.event === 'admin.lookup.updated' && (!event.data?.collection || event.data.collection === collectionName) ||
           event?.event === 'catalog.taxonomy.updated' && Array.isArray(collections) && collections.includes(collectionName)) {
-        dirty = true;
         batch.schedule();
       }
-    }, undefined, reason => { if (reason === 'connect') { dirty = true; batch.schedule(0); } });
+    }, undefined, reason => { if (reason === 'connect') batch.schedule(0); });
   };
   return {
     async list() {
@@ -1107,11 +1123,9 @@ export function createCollectionService(collectionName) {
       subscribers.add(subscriber);
       startRealtime();
       if (snapshotGeneration === staffCatalogGeneration) onData(cachedItems);
-      batch.schedule(0);
       return () => {
         subscribers.delete(subscriber);
         if (subscribers.size === 0 && stopRealtime) {
-          document.removeEventListener('visibilitychange', resume);
           batch.stop();
           stopRealtime();
           stopRealtime = null;
@@ -1983,6 +1997,7 @@ export const promotionsAdminApi = {
 export function subscribeRealtime(channels, onEvent, onError, onConnection) {
   if (!REALTIME_ENABLED) return () => {};
   let socket = null;
+  const reconciliation = staffReconciliation(onConnection && (() => onConnection(true)));
 
   const disconnect = () => {
     if (!socket) return;
@@ -2001,7 +2016,7 @@ export function subscribeRealtime(channels, onEvent, onError, onConnection) {
     socket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ token: `Bearer ${getStaffAccessToken() || ''}` }));
     channels.forEach((channel) => socket.on(channel, onEvent));
     if (onConnection) {
-      onStaffReady(socket, () => onConnection(true));
+      socket.on('staff.ready', reconciliation.ready);
       socket.on('disconnect', () => onConnection(false));
     }
     socket.on('connect_error', onError || (() => {}));
@@ -2016,6 +2031,7 @@ export function subscribeRealtime(channels, onEvent, onError, onConnection) {
   });
 
   return () => {
+    reconciliation.stop();
     unsubscribeToken();
     document.removeEventListener('visibilitychange', visibility);
     disconnect();
@@ -2040,14 +2056,17 @@ function staffCatalogVisibility() {
   staffCatalogSocket?.close();
   staffCatalogSocket = null;
 }
-export function subscribeStaffCatalogRealtime(onEvent, onError, onInvalidate) {
+export function subscribeStaffCatalogRealtime(onEvent, onError, onInvalidate, onMedia) {
   if (!REALTIME_ENABLED) return () => {};
-  const listener = { onEvent, onError, onInvalidate };
+  const reconciliation = staffReconciliation(onInvalidate && (snapshot => onInvalidate('connect', snapshot)));
+  const listener = { onEvent, onError, onInvalidate, reconciliation, onMedia };
   if (!staffCatalogListeners.size) document.addEventListener('visibilitychange', staffCatalogVisibility);
   staffCatalogListeners.add(listener);
   ensureStaffCatalogSocket();
+  if (staffReadySnapshot) reconciliation.ready(staffReadySnapshot);
 
   return () => {
+    reconciliation.stop();
     staffCatalogListeners.delete(listener);
     if (!staffCatalogListeners.size) {
       document.removeEventListener('visibilitychange', staffCatalogVisibility);
