@@ -101,8 +101,8 @@ function realtimeNamespaceUrl() {
 }
 
 function applyListingBatch(event) {
-  const changes = event.data?.changes;
-  handleCatalogInvalidation({ scope: 'listings', changes, batchId: JSON.stringify([event.serverTime, changes]) });
+  const { changes, productKeys } = event.data || {};
+  handleCatalogInvalidation({ scope: 'listings', changes, productKeys, batchId: JSON.stringify([event.serverTime, changes, productKeys]) });
 }
 
 function ensureStaffCatalogSocket() {

@@ -9,6 +9,7 @@ const requests = new Map();
 // Visited first pages are display-only. They never satisfy a fresh data request
 // and are not written to IndexedDB with a longer lifetime.
 const listingPreviews = new Map();
+const listingChecks = new WeakMap();
 let diskGeneration = 0;
 const TTL = 60_000;
 const RETAIN = 5 * 60_000;
@@ -38,6 +39,21 @@ export function cachedResource(key, fresh = false) {
   const entry = entries.get(key);
   if (!entry || Date.now() >= (fresh ? entry.freshUntil : entry.retainUntil)) return null;
   return entry.value;
+}
+
+export function changedListingCards(page, activeRefresh = false) {
+  const check = listingChecks.get(page);
+  return check && (activeRefresh || check.freshUntil > Date.now()) ? check.dirty : null;
+}
+
+function noteListingChange(page, matches) {
+  const check = listingChecks.get(page);
+  if (!check || check.dirty === null) return;
+  // A broad change stays broad until the page is confirmed again.
+  if (!matches) { check.dirty = null; return; }
+  const dirty = new Set(check.dirty);
+  for (const item of page.items) if (matches(item)) dirty.add(item);
+  check.dirty = dirty;
 }
 
 // Listing cards can size a placeholder while product details are being fetched.
@@ -73,6 +89,7 @@ export function rememberResource(key, value, persist = true) {
   entries.delete(key);
   entries.set(key, entry);
   if (key.startsWith('listing:') || key.startsWith('admin:')) {
+    if (Array.isArray(value.items)) listingChecks.set(value, { freshUntil });
     const listings = [...entries.keys()].filter(candidate => candidate.startsWith('listing:') || candidate.startsWith('admin:'));
     if (listings.length > 24) entries.delete(listings[0]);
   }
@@ -129,7 +146,9 @@ export function catalogAffected(key, value, detail = {}) {
 function invalidate(matches, disk = false, changedProduct, keepPages = false) {
   const retain = key => keepPages && /^(?:listing|admin):page\?/.test(key);
   for (const [key, page] of listingPreviews) {
-    if (retain(key) || !matches(key, page)) continue;
+    if (!matches(key, page)) continue;
+    if (retain(key)) { noteListingChange(page, changedProduct); continue; }
+    noteListingChange(page, null);
     if (!changedProduct) {
       listingPreviews.delete(key);
       continue;
@@ -148,6 +167,7 @@ function invalidate(matches, disk = false, changedProduct, keepPages = false) {
   }
   for (const [key, entry] of entries) {
     if (!matches(key, entry.value)) continue;
+    noteListingChange(entry.value, retain(key) && changedProduct);
     if (retain(key)) entries.set(key, { ...entry, freshUntil: 0 });
     else entries.delete(key);
   }
@@ -168,9 +188,12 @@ export function handleCatalogInvalidation(detail = {}, broadcast = true) {
   }
   const slugs = [detail.slug, detail.previousSlug].filter(Boolean);
   const ids = [detail.id, detail.productId].filter(Boolean);
-  const changedProduct = slugs.length || ids.length
-    ? item => slugs.includes(item.slug) || ids.includes(item.id) || ids.includes(item.productId)
-    : null;
+  const keys = detail.productKeys?.length ? new Set(detail.productKeys) : null;
+  const changedProduct = keys
+    ? item => !item.catalogChangeKey || keys.has(item.catalogChangeKey)
+    : slugs.length || ids.length
+      ? item => slugs.includes(item.slug) || ids.includes(item.id) || ids.includes(item.productId)
+      : null;
   invalidate((key, value) => catalogAffected(key, value, detail), detail.scope !== 'staff-listings', changedProduct,
     detail.scope === 'listings' || detail.scope === 'staff-listings' || Boolean(changedProduct));
   window.dispatchEvent(new CustomEvent(updates, { detail }));
@@ -189,7 +212,10 @@ export async function restoreCatalogResource(key) {
   if (!cachedResource(key, true)) {
     rememberResource(key, stored.value, false);
     const entry = entries.get(key);
-    if (entry?.value === stored.value) entry.freshUntil = Math.min(entry.freshUntil, stored.freshUntil ?? 0);
+    if (entry?.value === stored.value) {
+      entry.freshUntil = Math.min(entry.freshUntil, stored.freshUntil ?? 0);
+      if (!stored.freshUntil) noteListingChange(entry.value, null);
+    }
   }
   return cachedResource(key);
 }

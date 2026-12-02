@@ -1,5 +1,5 @@
 import {
-  cachedResource, catalogAffected, catalogFallback, catalogInvalidationEvent, catalogRequestPending,
+  cachedResource, catalogAffected, catalogFallback, catalogInvalidationEvent, catalogRequestPending, changedListingCards,
   currentCatalogPrice, handleCatalogInvalidation, invalidateCatalogResource, listingPreview,
   rememberListingPreview, rememberResource, requestResource, restoreCatalogResource, staleCatalog,
 } from '../services/catalogResourceCache.js';
@@ -43,16 +43,20 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   // carry hidden cards back into a public scope or another department.
   const promotingPublic = includeHiddenForAdmin && state.scope === `public:${department}` && state.route === listingKey(route, false);
   const previousData = current || preview || (state.scope === scope || promotingPublic ? state.data : null);
-  const rechecking = firstPage && current && (state.pending || error) && cachedResource(cacheKey, true) !== current;
+  const activeProductRefresh = !preview && state.route === cacheKey && state.pending && state.productRefresh;
+  const dirty = !error && changedListingCards(previousData, activeProductRefresh);
+  const rechecking = current && (state.pending || error) && cachedResource(cacheKey, true) !== current;
   const data = useMemo(() => {
     if (!previousData) return null;
-    const stale = Boolean(preview || rechecking) || staleCatalog(previousData);
+    const checking = Boolean(preview || rechecking);
     const items = previousData.items.map(item => {
       const product = page?.hydrating ? item : currentCatalogPrice(item);
+      const stale = staleCatalog(previousData) || (checking && (!dirty || dirty.has(item) ||
+        Date.parse(item.saleValidUntil) <= Date.now() || Date.parse(item.nextSaleStartsAt) <= Date.now()));
       return stale ? { ...product, _catalogStale: true } : product;
     });
     return { ...previousData, items };
-  }, [previousData, clock, page?.hydrating, preview, rechecking]);
+  }, [previousData, clock, page?.hydrating, preview, rechecking, dirty]);
   const displayingPrevious = !current && !preview && Boolean(data) && !promotingPublic;
   const previousRoute = state.route.replace(/^(?:admin|listing):/, '');
   const changingPage = displayingPrevious && route.startsWith('page?') && previousRoute.startsWith('page?')
@@ -76,7 +80,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     let requestController;
     let homeRetryTimer;
     let retriedHome = false;
-    const load = async (force = false, restore = false) => {
+    const load = async (force = false, restore = false, productRefresh = false) => {
       if (controller.signal.aborted) return;
       window.clearTimeout(homeRetryTimer);
       requestController?.abort();
@@ -84,7 +88,8 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       const signal = requestController.signal;
       const requestSequence = ++sequence;
       const active = () => !signal.aborted && requestSequence === sequence;
-      setState(previous => ({ ...previous, request: cacheKey, pending: true, error: null }));
+      setState(previous => ({ ...previous, request: cacheKey, pending: true, error: null,
+        productRefresh: productRefresh && !previous.error && (!previous.pending || previous.productRefresh) }));
       const finishForeground = beginCatalogForeground();
       try {
         if (restore && !includeHiddenForAdmin && !known && !catalogRequestPending(cacheKey)) {
@@ -130,7 +135,8 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       if (!keepCards && firstPage && preferencesAllowed) {
         setState({ route: cacheKey, request: cacheKey, scope, data: listingPreview(cacheKey), error: null, pending: true });
       }
-      void load(true);
+      const { productKeys, productId, id, slug } = event.detail || {};
+      void load(true, false, Boolean(productKeys?.length || productId || id || slug));
     };
     const onFocus = () => { if (document.visibilityState === 'visible' && !cachedResource(cacheKey, true)) void load(); };
     window.addEventListener('focus', onFocus);
