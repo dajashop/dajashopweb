@@ -117,6 +117,16 @@ before(async () => {
 edge = new Miniflare(convertV4MiniflareOptions({
   modules: true, scriptPath: resolve('dist/_worker.js'), compatibilityDate: '2026-04-12',
   bindings: { EDGE_SHARED_SECRET: 'synthetic-test-binding-for-local-worker-only' },
+  outboundService: async request => {
+    const match = new URL(request.url).pathname.match(/\/public\/catalog\/products\/(stock-[03])$/);
+    if (!match) return new Response(null, { status: 404 });
+    const availableQuantity = match[1] === 'stock-3' ? 3 : 0;
+    return Response.json({ data: {
+      id: '00000000-0000-4000-8000-000000000001', slug: match[1], name: 'Test watch',
+      department: 'satovi', price: 123400, currency: 'RSD',
+      availability: { availableQuantity, inStock: availableQuantity > 0 },
+    } });
+  },
   serviceBindings: { ASSETS: async request => {
     const path = new URL(request.url).pathname;
     return new Response(path === '/assets/existing.js' ? 'export default 1' : template, {
@@ -127,6 +137,16 @@ edge = new Miniflare(convertV4MiniflareOptions({
 await edge.ready;
 });
 after(() => edge?.dispose());
+
+test('public product HTML shows current stock and keeps the existing cart action', async () => {
+  for (const [slug, stock] of [['stock-3', 'Na stanju: 3 kom'], ['stock-0', 'Trenutno nije na stanju']]) {
+    const response = await edge.dispatchFetch('https://dajashop.rs/product/' + slug);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes('>' + stock + '</p>'), slug);
+    assert.match(html, /<button[^>]*class="cta-button"[^>]*>Dodaj u korpu<\/button>/);
+  }
+});
 
 test('built Pages Worker rejects sensitive paths and missing assets instead of SPA fallback', async () => {
   for (const path of [...attacks.filter(p => p !== '/%ZZ'), '/missing.json', '/assets/removed.js']) {
@@ -229,9 +249,10 @@ test('catalog filter wire data round trips IDs, labels, ranges, counts and metad
 test('edge admits each public brand first page and leaves actual filter requests separate', () => {
   for (const brand of ['daniel-klein', 'orient', 'casio', 'orient-star', 'q-q']) {
     const route = params => '/public/catalog/page?' + new URLSearchParams({
-      department: 'satovi', pathname: '/brend/' + brand, page: '1', params, configurationVersion: 'current'
+      department: 'satovi', pathname: '/brend/' + brand, page: '1', params
     });
     assert.match(edgeCatalogRoute(route('sort=newest')), /%2Fbrend%2F/);
     assert.equal(edgeCatalogRoute(route('sort=price-asc')), null);
+    assert.equal(edgeCatalogRoute(route('sort=newest') + '&configurationVersion=current'), null);
   }
 });

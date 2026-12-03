@@ -4,7 +4,6 @@ import Breadcrumbs from '../Breadcrumbs.jsx';
 import { batteryPackaging } from '../../utils/batteryPackaging.js';
 import { isProcurementUnavailable } from '../../utils/productAvailability.js';
 
-import { storefrontFeatures } from '../../config/storefrontFeatures.js';
 import './ProductHeader.css'; // OBAVEZNO: Uvozi svoj CSS
 
 export default function ProductHeader({ product, adminTools }) {
@@ -20,8 +19,7 @@ export default function ProductHeader({ product, adminTools }) {
   const inStock = product.availability?.inStock ?? product.inStock;
   const availableQuantity =
     product.availability?.availableQuantity ?? product.availableQuantity;
-  const showStock =
-    !adminTools && storefrontFeatures.customerStockVisibility;
+  const showStock = !adminTools && typeof inStock === 'boolean';
   const articleCode = product.sku || product.mpn;
   const pack = batteryPackaging(product);
   const hasPublicIdentifiers = articleCode || product.barcode;
