@@ -5,6 +5,8 @@ import './HomeProductCard.css';
 import Link from '../ProductLink.jsx';
 import { useCart } from '../../hooks/useCart.js';
 import { useFlash } from '../../hooks/useFlash.js';
+import { sellingPrice } from '../../utils/productPrice.js';
+import { isProcurementUnavailable } from '../../utils/productAvailability.js';
 
 
 /**
@@ -23,7 +25,6 @@ export default function HomeProductCard({ product }) {
     id,
     name,
     brand,
-    price,
     slug,
     thumbnailUrl,
     images,
@@ -34,6 +35,7 @@ export default function HomeProductCard({ product }) {
     gender,
     category,
   } = product;
+  const price = sellingPrice(product);
 
   const primaryImg =
     thumbnailUrl ||
@@ -83,7 +85,7 @@ export default function HomeProductCard({ product }) {
           <span className="homeCard__price">{product._catalogStale && <><small>{translateText('Poslednja poznata cena · čeka potvrdu')}</small><br /></>}{money(price)}</span>
           <div className="homeCard__actions">
             <Link to={`/product/${slug}`} className="btn btn--ghost-sm">{translateText("Detalji")}</Link>
-            <button type="button" className="btn btn--primary-sm" disabled={product._catalogStale === true} onClick={handleAdd}>{translateText("Dodaj")}</button>
+            <button type="button" className="btn btn--primary-sm" disabled={product._catalogStale === true || isProcurementUnavailable(product)} onClick={handleAdd}>{translateText("Dodaj")}</button>
           </div>
         </div>
       </div>

@@ -1224,6 +1224,16 @@ export const customerApi = {
     return queueCustomerWrite('cart', () =>
       apiRequest('/customers/me/cart', { ...options, method: 'PUT', body: { items } }));
   },
+  mergeCart(snapshot, options) {
+    return queueCustomerWrite('cart', async () => {
+      const data = await apiRequest('/customers/me/cart/merge', { ...options, method: 'POST', body: snapshot });
+      if (!Array.isArray(data)) throw new Error('Korpa još nije učitana. Pokušajte ponovo.');
+      return data;
+    });
+  },
+  cartPrices(items, signal) {
+    return apiRequest('/orders/cart-prices', { method: 'POST', body: { items }, auth: false, signal });
+  },
   async getWishlist(options = {}) {
     const data = await apiRequest('/customers/me/wishlist', options);
     return toArrayPayload(data, ['items', 'wishlist']);

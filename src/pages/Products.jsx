@@ -27,6 +27,7 @@ import SEOHead from '../components/seo/SEOHead.jsx';
 import ProductJsonLd from '../components/seo/ProductJsonLd.jsx';
 import { productShareImage } from '../utils/productSeoImage.js';
 import { isProcurementUnavailable } from '../utils/productAvailability.js';
+import { sellingPrice } from '../utils/productPrice.js';
 import BreadcrumbJsonLd from '../components/seo/BreadcrumbJsonLd.jsx';
 import { seoConfig } from '../config/seo.js';
 import PageStatus from './PageStatus.jsx';
@@ -164,7 +165,7 @@ export default function Product() {
         productId: p.productId || p.id,
         variantId: p.variantId || p.variants?.[0]?.id,
         name: p.name,
-        price: p.price,
+        price: sellingPrice(p),
         image: p.images?.[0]?.url || p.mainImageUrl || p.image,
         thumb:
           p.thumbnailUrl ||
@@ -183,7 +184,7 @@ export default function Product() {
       id: p.id,
       variantId: p.variantId,
       name: p.name,
-      price: p.price,
+      price: sellingPrice(p),
       image: p.images?.[0]?.url || p.mainImageUrl || p.image,
       thumb:
         p.thumbnailUrl || p.images?.[0]?.thumb || p.images?.[0]?.url || p.image,

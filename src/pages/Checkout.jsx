@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { User, MapPin, Check, ArrowLeft, ArrowRight, Truck, ShoppingBag, ChevronDown, Banknote } from 'lucide-react';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { useCart } from '../hooks/useCart.js';
+import { useCartPrices } from '../hooks/useCartPrices.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { usePromo } from '../hooks/usePromo.js';
 import { useFormValidator } from '../hooks/useFormValidator.js';
@@ -79,6 +80,7 @@ export default function Checkout() {
  };
  const [order,setOrder]=useState(null), [note,setNote]=useState(''), [busy,setBusy]=useState(false), [error,setError]=useState('');
  const [confirmedQuote, setConfirmedQuote] = useState(null);
+ useCartPrices(items, dispatch, ready && !order && !busy, step === 2);
  const [addressBook, setAddressBook] = useState(null);
  const [addressReload, setAddressReload] = useState(0);
  const [receiptOwner, setReceiptOwner] = useState(null);

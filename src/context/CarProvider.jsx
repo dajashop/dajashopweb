@@ -4,30 +4,30 @@ import { useAuth } from '../hooks/useAuth';
 import { customerApi, subscribePublicCatalogRealtime } from '../services/dajaPlatform';
 import { applyPublicProductRealtimeEvent } from '../services/products';
 import { useConsent } from './ConsentContext.jsx';
-import { readStoredValue, removeStoredValue, writeStoredValue } from '../services/consentStorage.js';
+import { clearGuestCart, guestCartItems, loadAccountCart, saveGuestCart } from '../services/guestCart.js';
+import { sellingPrice } from '../utils/productPrice.js';
 
-const initial = () => {
-  try {
-    const saved = JSON.parse(readStoredValue('cart', 'necessary') || '[]');
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
-  }
-};
+function cartLine(item) {
+  return item.lineId && item.lineId !== item.id ? item.lineId : item.variantId || item.id;
+}
 
 function reducer(state, action) {
   switch (action.type) {
     case 'ADD': {
-      const i = state.findIndex((x) => (x.lineId || x.id) === (action.item.lineId || action.item.id));
+      const i = state.findIndex((x) => cartLine(x) === cartLine(action.item));
       if (i >= 0) {
+        if (action.transferId && state[i].wishlistTransferId === action.transferId) return state;
         const next = [...state];
-        next[i] = { ...next[i], qty: next[i].qty + (action.qty || 1) };
+        next[i] = { ...next[i], price: action.item.price ?? next[i].price, qty: next[i].qty + (action.qty || 1),
+          ...(action.transferId && { wishlistTransferId: action.transferId }) };
         return next;
       }
       return [
         ...state,
         {
           ...action.item,
+          lineId: cartLine(action.item),
+          ...(action.transferId && { wishlistTransferId: action.transferId }),
           productId: action.item.productId ?? action.item.id,
           variantId: action.item.variantId ?? action.item.variants?.[0]?.id,
           qty: action.qty || 1,
@@ -55,13 +55,14 @@ function reducer(state, action) {
       return state.map((item) => {
         const product = action.product;
         if (item.id !== product.id && item.slug !== product.slug) return item;
+        if (item.variantId && item.variantId !== product.variantId) return item;
         return {
           ...item,
           id: product.id ?? item.id,
           productId: product.productId ?? product.id ?? item.productId,
           variantId: product.variantId ?? item.variantId,
           name: product.name ?? item.name,
-          price: product.price ?? item.price,
+          price: sellingPrice(product) ?? item.price,
           image:
             product.image ??
             product.mainImageUrl ??
@@ -109,10 +110,11 @@ export function CartProvider({ children }) {
   const isServerUpdate = useRef(false);
   const cartChannel = useRef(null);
   const latestItems = useRef(items);
-  const hasCrossTabState = useRef(false);
   const hydratedGuestCart = useRef(false);
   const guestCartPersistence = useRef(false);
+  const lastGuestWrite = useRef(null);
   const pendingActions = useRef([]);
+  const remoteWhileLoading = useRef(null);
   const serverDirty = useRef(false);
   const accountController = useRef(null);
   const pendingLoad = useRef(null);
@@ -125,10 +127,10 @@ export function CartProvider({ children }) {
     if (!hasDecision || !authReady) return undefined;
     setFailedOwner(null);
     loadedServerCart.current = false;
-    hasCrossTabState.current = false;
+    remoteWhileLoading.current = null;
 
     if (previousUserId.current && previousUserId.current !== userId) {
-      removeStoredValue('cart');
+      clearGuestCart();
       guestCartPersistence.current = false;
       hydratedGuestCart.current = true;
       isServerUpdate.current = true;
@@ -141,7 +143,8 @@ export function CartProvider({ children }) {
 
     if (!userId) {
       if (!hydratedGuestCart.current) {
-        const localItems = guestCartPersistence.current ? latestItems.current : initial();
+        const localItems = guestCartPersistence.current ? latestItems.current : guestCartItems();
+        if (!guestCartPersistence.current) lastGuestWrite.current = localItems;
         guestCartPersistence.current = localItems.length > 0;
         latestItems.current = localItems;
         dispatch({ type: 'REPLACE', items: localItems });
@@ -154,39 +157,24 @@ export function CartProvider({ children }) {
     let cancelled = false;
     const controller = new AbortController();
     accountController.current = controller;
-    const load = () => customerApi
-      .getCart({ signal: controller.signal })
-      .then((serverCart) => {
+    const load = () => loadAccountCart(userId, customerApi, controller.signal)
+      .then(({ items: serverCart, didMerge }) => {
         if (cancelled) return;
-        const localItems = initial();
-        let merged = [...(hasCrossTabState.current || serverCart)];
-        localItems.forEach((localItem) => {
-          const index = merged.findIndex((item) => (item.lineId || item.id) === (localItem.lineId || localItem.id));
-          if (index < 0) merged.push(localItem);
-          else merged[index] = { ...merged[index], qty: (Number(merged[index].qty) || 1) + (Number(localItem.qty) || 1) };
-        });
+        guestCartPersistence.current = false;
         const actions = pendingActions.current;
         pendingActions.current = [];
-        merged = actions.reduce(reducer, merged);
-        isServerUpdate.current = true;
+        const merged = actions.reduce(reducer, (!didMerge && remoteWhileLoading.current) || serverCart);
+        isServerUpdate.current = !actions.length;
         latestItems.current = merged;
         dispatch({ type: 'REPLACE', items: merged });
         loadedServerCart.current = true;
         setReadyOwner(userId);
-        if (localItems.length || actions.length) {
-          serverDirty.current = true;
-          return customerApi.setCart(merged, { signal: controller.signal }).then(() => {
-            if (cancelled) return;
-            removeStoredValue('cart');
-            guestCartPersistence.current = false;
-            if (latestItems.current === merged) serverDirty.current = false;
-            cartChannel.current?.postMessage({ type: 'replace-state', items: latestItems.current });
-          });
-        }
+        if (actions.length) serverDirty.current = true;
+        else if (didMerge) cartChannel.current?.postMessage({ type: 'replace-state', items: merged });
       });
     // Only one tab consumes the shared guest cart at a time.
     const pending = navigator.locks?.request
-      ? navigator.locks.request(`daja:cart-merge:${userId}`, { signal: controller.signal }, load)
+      ? navigator.locks.request('daja:guest-cart-merge', { signal: controller.signal }, load)
       : load();
     pendingLoad.current = pending;
     pending.catch(error => {
@@ -223,19 +211,18 @@ export function CartProvider({ children }) {
     cartChannel.current = channel;
     channel.onmessage = ({ data }) => {
       if (data?.type === 'request-state') {
-        if (loadedServerCart.current) {
+        if (loadedServerCart.current && !serverDirty.current) {
           channel.postMessage({ type: 'replace-state', items: latestItems.current });
         }
         return;
       }
       if (data?.type === 'replace-state' && Array.isArray(data.items)) {
-        hasCrossTabState.current = data.items;
+        if (!loadedServerCart.current) { remoteWhileLoading.current = data.items; return; }
+        if (serverDirty.current) return;
         isServerUpdate.current = true;
         dispatch({ type: 'REPLACE', items: data.items });
       }
     };
-    channel.postMessage({ type: 'request-state' });
-
     return () => {
       if (cartChannel.current === channel) cartChannel.current = null;
       channel.close();
@@ -268,14 +255,13 @@ export function CartProvider({ children }) {
 
     if (userId) {
       if (!loadedServerCart.current) return;
-      cartChannel.current?.postMessage({
-        type: 'replace-state',
-        items,
-      });
       const controller = accountController.current;
       const t = setTimeout(() => {
         customerApi.setCart(items, { signal: controller.signal }).then(() => {
-          if (latestItems.current === items) serverDirty.current = false;
+          if (latestItems.current === items && !controller.signal.aborted) {
+            serverDirty.current = false;
+            cartChannel.current?.postMessage({ type: 'replace-state', items });
+          }
         }).catch((error) => {
           if (!controller.signal.aborted) console.error('Cart save error:', error);
         });
@@ -284,7 +270,10 @@ export function CartProvider({ children }) {
     }
 
     if (items !== latestItems.current || !hydratedGuestCart.current || !guestCartPersistence.current) return undefined;
-    writeStoredValue('cart', JSON.stringify(items), 'necessary');
+    if (lastGuestWrite.current !== items) {
+      saveGuestCart(items);
+      lastGuestWrite.current = items;
+    }
     return undefined;
   }, [hasDecision, authReady, items, userId]);
 
@@ -307,7 +296,8 @@ export function CartProvider({ children }) {
     if (userId || !hasDecision || !authReady) return;
     const sync = event => {
       if (event.storageArea !== window.localStorage || (event.key !== 'cart' && event.key !== null)) return;
-      const value = initial();
+      const value = guestCartItems();
+      lastGuestWrite.current = value;
       latestItems.current = value;
       guestCartPersistence.current = value.length > 0;
       dispatch({ type: 'REPLACE', items: value });
@@ -322,24 +312,43 @@ export function CartProvider({ children }) {
   );
   const count = useMemo(() => items.reduce((sum, item) => sum + item.qty, 0), [items]);
   const customerDispatch = useCallback((action) => {
-    if (!['REPLACE', 'UPDATE_PRODUCT', 'REMOVE_PRODUCT'].includes(action?.type)) {
-      const base = !userId && !hydratedGuestCart.current && !guestCartPersistence.current ? initial() : latestItems.current;
-      latestItems.current = reducer(base, action);
-      if (!userId) {
-        guestCartPersistence.current = true;
-        writeStoredValue('cart', JSON.stringify(latestItems.current), 'necessary');
-      } else {
-        serverDirty.current = true;
-        if (!loadedServerCart.current) pendingActions.current.push(action);
-      }
+    if (['REPLACE', 'UPDATE_PRODUCT', 'REMOVE_PRODUCT'].includes(action?.type)) {
+      dispatch(action);
+      return;
     }
-    if (!userId && guestCartPersistence.current && !hydratedGuestCart.current) {
-      dispatch({ type: 'REPLACE', items: latestItems.current });
-    } else dispatch(action);
+    const base = !userId && !hydratedGuestCart.current && !guestCartPersistence.current ? guestCartItems() : latestItems.current;
+    latestItems.current = reducer(base, action);
+    let persisted = false;
+    if (!userId) {
+      guestCartPersistence.current = true;
+      persisted = saveGuestCart(latestItems.current);
+      lastGuestWrite.current = persisted ? latestItems.current : null;
+    } else {
+      serverDirty.current = true;
+      if (!loadedServerCart.current) pendingActions.current.push(action);
+    }
+    dispatch({ type: 'REPLACE', items: latestItems.current });
+    return persisted;
   }, [userId]);
 
+  const addWishlistItem = async (item, transferId) => {
+    const controller = accountController.current;
+    if (userId && (!loadedServerCart.current || !controller || controller.signal.aborted)) {
+      throw new Error('Korpa još nije učitana. Pokušajte ponovo.');
+    }
+    const persisted = customerDispatch({ type: 'ADD', item, transferId });
+    if (userId) {
+      const snapshot = latestItems.current;
+      await customerApi.setCart(snapshot, { signal: controller.signal });
+      controller.signal.throwIfAborted();
+      if (latestItems.current === snapshot) serverDirty.current = false;
+    } else if (hasDecision && !persisted) {
+      throw new Error('Korpa nije sačuvana. Proizvod je ostao na listi želja.');
+    }
+  };
+
   return (
-    <CartCtx.Provider value={{ items, cart: items, dispatch: customerDispatch, total, count, ready: readyOwner === userId || (mounted && !hasDecision && !userId), loadFailed: Boolean(userId && failedOwner === userId), retry }}>
+    <CartCtx.Provider value={{ items, cart: items, dispatch: customerDispatch, addWishlistItem, total, count, ready: readyOwner === userId || (mounted && !hasDecision && !userId), loadFailed: Boolean(userId && failedOwner === userId), retry }}>
       {children}
     </CartCtx.Provider>
   );

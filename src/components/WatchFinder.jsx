@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ProductCard from './ProductCard.jsx';
+import { sellingPrice } from '../utils/productPrice.js';
 import { catalogInvalidationEvent } from '../services/catalogResourceCache.js';
 import { catalogApi } from '../services/dajaPlatform.js';
 
@@ -299,6 +300,7 @@ export default function WatchFinder({
   const [submittedAnswers, setSubmittedAnswers] = useState({});
   const [optionLogoFallbacks, setOptionLogoFallbacks] = useState({});
   const request = useRef(null);
+  const lastConfirmed = useRef(0);
   const [hasHigher, setHasHigher] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -411,22 +413,30 @@ export default function WatchFinder({
     setStep((s) => Math.max(s - 1, 0));
   };
 
-  const submitQuiz = useCallback(async (payload, higher = false) => {
+  const submitQuiz = useCallback(async (payload, higher = false, background = false) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setSubmittedAnswers(payload);
-    setExpanded(higher);
-    setHasHigher(false);
-    setFailed(false);
-    setMode('loading');
+    if (!background) {
+      setSubmittedAnswers(payload);
+      setExpanded(higher);
+      setHasHigher(false);
+      setFailed(false);
+      setMode('loading');
+    }
     try {
       const response = await catalogApi.recommendations(payload, higher, controller.signal);
       if (controller.signal.aborted) return;
+      lastConfirmed.current = Date.now();
       setResults(response.items);
       setHasHigher(response.hasHigher && !higher);
     } catch {
       if (controller.signal.aborted) return;
+      lastConfirmed.current = 0;
+      if (background) {
+        setResults(previous => previous.map(item => ({ ...item, _catalogStale: true })));
+        return;
+      }
       setResults([]);
       setFailed(true);
     }
@@ -439,22 +449,35 @@ export default function WatchFinder({
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => submitQuiz(submittedAnswers, expanded), 50);
+      const previousRequest = request.current;
+      timer = window.setTimeout(() => {
+        if (request.current === previousRequest && document.visibilityState === 'visible') {
+          submitQuiz(submittedAnswers, expanded, true);
+        }
+      }, 50);
     };
     const onCatalog = event => {
-      if (event.detail?.scope === 'listings' && !event.detail.ready && !event.detail.recheck) refresh();
+      const detail = event.detail;
+      if (detail?.scope !== 'listings' || detail.ready || detail.recheck) return;
+      if (detail.changes?.length && detail.changes.every(change => change.department && change.department !== 'satovi')) return;
+      lastConfirmed.current = 0;
+      refresh();
     };
     const now = Date.now();
     const boundaries = results.flatMap(item => [item.saleValidUntil, item.nextSaleStartsAt])
       .map(Date.parse).filter(time => time > now);
-    const expiry = boundaries.length ? window.setTimeout(refresh, Math.min(2147483647, Math.min(...boundaries) - now + 5)) : null;
-    document.addEventListener('visibilitychange',refresh);
+    const nextChange = Math.min(...boundaries);
+    const onVisible = () => {
+      if (Date.now() - lastConfirmed.current >= 60_000 || Date.now() >= nextChange) refresh();
+    };
+    const expiry = boundaries.length ? window.setTimeout(refresh, Math.min(2147483647, nextChange - now + 5)) : null;
+    document.addEventListener('visibilitychange',onVisible);
     window.addEventListener('online',refresh);
     window.addEventListener(catalogInvalidationEvent,onCatalog);
     return () => {
       window.clearTimeout(timer);
       window.clearTimeout(expiry);
-      document.removeEventListener('visibilitychange',refresh);
+      document.removeEventListener('visibilitychange',onVisible);
       window.removeEventListener('online',refresh);
       window.removeEventListener(catalogInvalidationEvent,onCatalog);
     };
@@ -719,7 +742,7 @@ export default function WatchFinder({
                 <Link to={`/product/${p.slug}`} className="wf-card-mini__name">
                   {translateText(p.name)}
                 </Link>
-                <div className="wf-card-mini__price">{money(p.salePrice ?? p.price)}</div>
+                <div className="wf-card-mini__price">{p._catalogStale && <small>{translateText('Poslednja poznata cena · čeka potvrdu')} </small>}{money(sellingPrice(p))}</div>
               </div>
             </Motion.div>
           ))}

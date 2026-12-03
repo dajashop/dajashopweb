@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { sellingPrice } from '../utils/productPrice.js';
 import { useFlash } from '../hooks/useFlash';
 import { useAuth } from '../hooks/useAuth';
 import { customerApi } from '../services/dajaPlatform';
@@ -152,13 +153,14 @@ export const WishlistProvider = ({ children }) => {
         setWishlist((current) =>
           current.map((item) => {
             if (item.id !== product.id && item.slug !== product.slug) return item;
+            if (item.variantId && item.variantId !== product.variantId) return item;
             return {
               ...item,
               id: product.id ?? item.id,
               productId: product.productId ?? product.id ?? item.productId,
               variantId: product.variantId ?? item.variantId,
               name: product.name ?? item.name,
-              price: product.price ?? item.price,
+              price: sellingPrice(product) ?? item.price,
               image:
                 product.image ??
                 product.mainImageUrl ??
@@ -175,16 +177,16 @@ export const WishlistProvider = ({ children }) => {
           }),
         );
       }
-      if (change?.type === 'delete' && change.id) {
+      if (userId && change?.type === 'delete' && change.id) {
         setWishlist((current) => current.filter((item) => item.id !== change.id));
       }
-      if (change?.type === 'deleteBySlug' && change.slug) {
+      if (userId && change?.type === 'deleteBySlug' && change.slug) {
         setWishlist((current) => current.filter((item) => item.slug !== change.slug));
       }
     };
     window.addEventListener('daja:products-changed', applyProductChange);
     return () => window.removeEventListener('daja:products-changed', applyProductChange);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!hasDecision || !authReady) return undefined;
@@ -271,6 +273,7 @@ export const WishlistProvider = ({ children }) => {
       ...prev,
       {
         id: product.id,
+        wishlistEntryId: crypto.randomUUID(),
         variantId: product.variantId,
         name: product.name,
         price: product.price,
@@ -282,9 +285,9 @@ export const WishlistProvider = ({ children }) => {
     flash('Sacuvano', 'Proizvod dodat u listu zelja.', 'success');
   };
 
-  const removeFromWishlist = (id) => {
+  const removeFromWishlist = (id, { silent = false } = {}) => {
     updateWishlist((prev) => prev.filter((item) => item.id !== id));
-    flash('Uklonjeno', 'Proizvod uklonjen iz liste zelja.', 'info');
+    if (!silent) flash('Uklonjeno', 'Proizvod uklonjen iz liste zelja.', 'info');
   };
 
   const addToWishlist = (product) => {

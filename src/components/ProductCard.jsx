@@ -13,6 +13,8 @@ import { adminCatalogApi, isAdminEmail } from '../services/dajaPlatform';
 import { deleteProduct, saveProduct } from '../services/products';
 import CatalogCardImage from './CatalogCardImage.jsx';
 import { useAuth } from '../hooks/useAuth.js';
+import { sellingPrice } from '../utils/productPrice.js';
+import { isProcurementUnavailable } from '../utils/productAvailability.js';
 
 import useProductEditors from '../pages/Admin/components/useProductEditors.jsx';
 import ConfirmModal from '../components/modals/ConfirmModal.jsx';
@@ -201,7 +203,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
         productId: p.productId || p.id,
         variantId: p.variantId || p.variants?.[0]?.id,
         name: p.name,
-        price: p.price,
+        price: sellingPrice(p),
         image: firstImage?.url ?? p.mainImageUrl ?? p.image,
         thumb:
           firstImage?.thumb ?? p.thumbnailUrl ?? firstImage?.url ?? p.image,
@@ -429,7 +431,7 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
                   id: p.id,
                   variantId: p.variantId,
                   name: p.name,
-                  price: p.price,
+                  price: sellingPrice(p),
                   image: imgs?.[0]?.url ?? p.mainImageUrl ?? p.image,
                   thumb:
                     imgs?.[0]?.thumb ??
@@ -463,12 +465,12 @@ function ProductCard({ p, priority = false, blankImage = false, showPurchase = t
           <div className="product-card__footer">
             <div className="product-card__price text-zinc-900 dark:text-white font-medium">
               {p._catalogStale && <small className="block">{translateText('Poslednja poznata cena · čeka potvrdu')}</small>}
-              {money(p.salePrice ?? p.price)}
+              {money(sellingPrice(p))}
             </div>
 
             {showPurchase && <button
               className="product-card__btn w-full py-2 bg-neutral-300 text-neutral-900 rounded-lg font-medium text-sm hover:bg-neutral-400 transition-all hover:shadow-md active:scale-95"
-              disabled={p._catalogStale === true}
+              disabled={p._catalogStale === true || isProcurementUnavailable(p)}
               onClick={addToCart}
             >{translateText("Dodaj u korpu")}</button>}
           </div>

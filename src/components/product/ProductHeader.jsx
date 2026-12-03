@@ -3,6 +3,7 @@ import React from 'react';
 import Breadcrumbs from '../Breadcrumbs.jsx';
 import { batteryPackaging } from '../../utils/batteryPackaging.js';
 import { isProcurementUnavailable } from '../../utils/productAvailability.js';
+import { sellingPrice } from '../../utils/productPrice.js';
 
 import './ProductHeader.css'; // OBAVEZNO: Uvozi svoj CSS
 
@@ -12,10 +13,7 @@ export default function ProductHeader({ product, adminTools }) {
   if (!product) return null;
   const stalePrice = product._catalogStale === true;
   const procurementUnavailable = isProcurementUnavailable(product);
-  const currentPrice =
-    product.regularPrice !== null && product.regularPrice !== undefined
-      ? product.price
-      : (product.salePrice ?? product.price);
+  const currentPrice = sellingPrice(product);
   const inStock = product.availability?.inStock ?? product.inStock;
   const availableQuantity =
     product.availability?.availableQuantity ?? product.availableQuantity;

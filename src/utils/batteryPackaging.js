@@ -1,3 +1,5 @@
+import { sellingPrice } from './productPrice.js';
+
 // Catalogue prices are already the complete selling-unit prices. This helper
 // only describes that unit; checkout uses the existing variant and server price.
 export function batteryPackaging(product) {
@@ -5,7 +7,7 @@ export function batteryPackaging(product) {
   const pack = product.attributes?._catalog_import?.packaging;
   const quantity = Number(pack?.quantity);
   if (pack?.schemaVersion !== 1 || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) return null;
-  const price = product.regularPrice != null ? Number(product.price) : Number(product.salePrice ?? product.price);
+  const price = Number(sellingPrice(product));
   const priceAmount = Math.round(price * 100);
   const reference = Number(pack.regularPriceAmount);
   const expected = Number(pack.priceAmount);

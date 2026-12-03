@@ -1,4 +1,5 @@
 import ProgressiveImage from './ui/ProgressiveImage.jsx';
+import { sellingPrice } from '../utils/productPrice.js';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -101,8 +102,10 @@ export default function FeaturedSlider({
       type: "ADD",
       item: {
         id: active.id,
+        productId: active.productId || active.id,
+        variantId: active.variantId || active.variants?.[0]?.id,
         name: active.name || active.title, // fallback ako title koristimo kao name
-        price: active.price,
+        price: sellingPrice(active),
         image: active.image,
         brand: active.brand,
         slug: active.slug,
@@ -191,7 +194,7 @@ export default function FeaturedSlider({
                 </span>
               </div>
               <div className="text-2xl md:text-3xl font-extrabold">
-                {money(active.price)}
+                {money(sellingPrice(active))}
               </div>
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link

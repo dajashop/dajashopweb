@@ -1,7 +1,7 @@
 import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion as Motion } from 'framer-motion';
 import { Heart, Trash2, ShoppingCart } from 'lucide-react';
 
 import { useWishlist } from '../../context/WishlistProvider.jsx';
@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth.js';
 import useProduct from '../../hooks/useProduct.js';
 import { privacyApi } from '../../services/dajaPlatform.js';
+import { confirmSavedProduct, confirmedCartItem } from '../../services/savedProduct.js';
 import './WishlistSection.css';
 import ConfirmModal from '../modals/ConfirmModal.jsx';
 import ProductAlertModal from '../modals/ProductAlertModal.jsx';
@@ -57,7 +58,15 @@ function WishlistSection({ guest = false }) {
   const { user } = useAuth();
   const accountId = user?.id;
   const [alerts, setAlerts] = useState(null);
-  const { dispatch } = useCart();
+  const { items, addWishlistItem, ready: cartReady } = useCart();
+  const current = useRef(null);
+  current.current = { wishlist, items, accountId };
+  const transfer = useRef(null);
+  const [moving, setMoving] = useState(null);
+  useEffect(() => {
+    setMoving(null);
+    return () => { transfer.current?.abort(); transfer.current = null; };
+  }, [accountId]);
   const { flash } = useFlash();
   const { showUndo } = useUndo();
   const placeholderImage = '/images/product-placeholder.svg';
@@ -85,13 +94,28 @@ function WishlistSection({ guest = false }) {
     };
   }, [accountId]);
 
-  const moveToCart = (item) => {
-    dispatch({
-      type: 'ADD',
-      item: item,
-    });
-    flash('Prebačeno', 'Proizvod je sada u korpi.', 'cart');
-    removeFromWishlist(item.id);
+  const moveToCart = async (item) => {
+    if (transfer.current || !cartReady) return;
+    const controller = new AbortController();
+    transfer.current = controller;
+    setMoving(item.id);
+    const stillSaved = () => !controller.signal.aborted && current.current.accountId === accountId &&
+      current.current.wishlist.some(saved => saved.id === item.id && saved.variantId === item.variantId && saved.wishlistEntryId === item.wishlistEntryId);
+    try {
+      const product = await confirmSavedProduct(item, controller.signal);
+      if (!stillSaved()) return;
+      const transferId = item.wishlistEntryId || 'legacy:' + (item.variantId || item.id);
+      const cart = current.current.items;
+      const qty = cart.some(line => line.wishlistTransferId === transferId) ? 0 : 1;
+      await addWishlistItem(confirmedCartItem(item, product, cart, qty), transferId);
+      if (!stillSaved()) return;
+      removeFromWishlist(item.id, { silent: true });
+      flash(translateText('Prebačeno'), translateText('Proizvod je sada u korpi.'), 'cart');
+    } catch (error) {
+      if (stillSaved()) flash(translateText('Proizvod je ostao na listi želja'), translateText(error.status ? 'Pokušajte ponovo.' : error.message), 'error');
+    } finally {
+      if (transfer.current === controller) { transfer.current = null; setMoving(null); }
+    }
   };
 
   const handleConfirmDelete = () => {
@@ -109,7 +133,7 @@ function WishlistSection({ guest = false }) {
   };
 
   return (
-    <motion.div
+    <Motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       className="section-content wishlist-section"
@@ -140,6 +164,7 @@ function WishlistSection({ guest = false }) {
               <button
                 type="button"
                 onClick={() => setDeleteId(item.id)}
+                disabled={moving === item.id}
                 className="wishlist-remove-btn"
                 title={translateText("Ukloni iz liste")}
                 aria-label={translateText('Ukloni iz liste') + ': ' + item.name}
@@ -190,10 +215,12 @@ function WishlistSection({ guest = false }) {
                   <button
                     type="button"
                     onClick={() => moveToCart(item)}
+                    disabled={!cartReady || moving !== null}
+                    aria-busy={moving === item.id}
                     className="wishlist-cart-btn"
                   >
                     <ShoppingCart size={16} aria-hidden="true" />
-                    {translateText("Dodaj u korpu")}
+                    {translateText(moving === item.id ? "Provera cene i dostupnosti" : "Dodaj u korpu")}
                   </button>
                 </div>
               </div>
@@ -211,7 +238,7 @@ function WishlistSection({ guest = false }) {
         confirmText="Ukloni"
         isDanger={true}
       />
-    </motion.div>
+    </Motion.div>
   );
 }
 

@@ -4,7 +4,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import './Cart.css';
 import { Link } from 'react-router-dom';
 import useSavedCartItems from '../hooks/useSavedCartItems.js';
-import { fetchProductBySlug } from '../services/products';
+import { confirmSavedProduct, confirmedCartItem } from '../services/savedProduct.js';
+import { useCartPrices } from '../hooks/useCartPrices.js';
 import { useFlash } from '../hooks/useFlash';
 import { useCart } from '../hooks/useCart.js';
 import CartProductImage from '../components/CartProductImage.jsx';
@@ -173,6 +174,7 @@ export default function Cart() {
   const [previewItem, setPreviewItem] = useState(null);
   const reduceMotion = useReducedMotion();
   const { items, total, dispatch, ready, loadFailed, retry: retryCart } = useCart();
+  useCartPrices(items, dispatch, ready);
   const { showUndo } = useUndo();
   const { user, authReady } = useAuth();
   const saved = useSavedCartItems(user);
@@ -223,15 +225,12 @@ export default function Cart() {
     const id = item.lineId || item.id;
     setRestoring(id);
     try {
-      const product = item.slug ? await fetchProductBySlug(item.slug, { force: true }) : item;
-      if (!product?.id || product.redirectTo) throw new Error('Proizvod trenutno nije dostupan.');
+      const product = await confirmSavedProduct(item);
       const currentItems = activeItemsRef.current;
       const active = currentItems.find(entry => (entry.lineId || entry.id) === id);
       const qty = Math.min(item.qty, Math.max(0, 99 - (active?.qty || 0)));
       if (!qty) { flash('Korpa', 'Za ovaj proizvod je već izabrana maksimalna količina.', 'info'); return; }
-      const restored = { ...item, price: product.price ?? item.price, name: product.name || item.name,
-        image: product.images?.[0]?.url || product.mainImageUrl || product.image || item.image,
-        thumb: product.thumbnailUrl || item.thumb };
+      const restored = confirmedCartItem(item, product, currentItems, qty);
       if (!saved.take(item, qty)) throw new Error('Sačuvana lista je promenjena ili nije dostupna. Pokušajte ponovo.');
       dispatch({ type: 'ADD', item: restored, qty });
     } catch (error) {
