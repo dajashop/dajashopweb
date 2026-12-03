@@ -54,7 +54,9 @@ export default function LanguageOffer({ anchorRef, mobile = false }) {
 
   if (!['en','sr'].includes(offer) || offer === language) return null;
   return <aside ref={panelRef} className={'language-offer' + (mobile ? ' language-offer--mobile' : '')} aria-label={t('Jezik')}>
-    <span>{t(offer === 'en' ? 'Ovaj link je na engleskom.' : 'Ovaj link je na srpskom.')}</span>
+    <span>{t(offer === 'en'
+      ? 'Link koji ste dobili vodi do stranice na engleskom.'
+      : 'Link koji ste dobili vodi do stranice na srpskom.')}</span>
     <button type="button" onClick={() => close(true)}>{t(offer === 'en' ? 'Prikaži na engleskom' : 'Prikaži na srpskom')}</button>
   </aside>;
 }

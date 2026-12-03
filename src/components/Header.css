@@ -459,16 +459,17 @@
   z-index: 10;
   display: grid;
   gap: 8px;
-  inline-size: min(11.125rem, calc(100vw - 2rem));
-  padding: 11px 12px;
+  inline-size: min(14rem, calc(100vw - 2rem));
+  padding: 12px 14px;
   border: 1px solid var(--offer-border);
   border-radius: 12px;
   background: #fff;
   color: #111;
   box-shadow: 0 4px 14px rgb(0 0 0 / 10%);
-  font-size: .8125rem;
+  font-size: .875rem;
   line-height: 1.4;
   text-align: center;
+  text-wrap: balance;
 }
 .language-offer::before {
   content: "";
