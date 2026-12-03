@@ -159,7 +159,7 @@ export default function SearchResults() {
         <button type="button" className="underline" onClick={() => change('literal', 'yes')}>{t('Traži originalni unos')}</button>
       </p>}
     >
-      {loading && <CatalogSkeleton square={department === 'naocare'} />}
+      {loading && !data && <CatalogSkeleton count={4} square={department === 'naocare'} />}
       {error && <div className="search-listing__message" role="alert"><p>{t('Pretraga trenutno nije dostupna.')}</p>
         <button type="button" className="underline" onClick={retry}>{t('Pokušaj ponovo')}</button>
       </div>}

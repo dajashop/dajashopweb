@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { CartCtx } from './CartContext.jsx';
 import { useAuth } from '../hooks/useAuth';
 import { customerApi, subscribePublicCatalogRealtime } from '../services/dajaPlatform';
@@ -94,9 +94,15 @@ function reducer(state, action) {
 }
 
 export function CartProvider({ children }) {
-  const [items, dispatch] = useReducer(reducer, [], initial);
+  const [items, dispatch] = useReducer(reducer, []);
   const { user, authReady } = useAuth();
   const userId = user?.uid || user?.id || null;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const [readyOwner, setReadyOwner] = useState(undefined);
+  const [failedOwner, setFailedOwner] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
   const previousUserId = useRef(null);
   const { hasDecision } = useConsent();
   const loadedServerCart = useRef(false);
@@ -117,6 +123,7 @@ export function CartProvider({ children }) {
 
   useEffect(() => {
     if (!hasDecision || !authReady) return undefined;
+    setFailedOwner(null);
     loadedServerCart.current = false;
     hasCrossTabState.current = false;
 
@@ -136,9 +143,11 @@ export function CartProvider({ children }) {
       if (!hydratedGuestCart.current) {
         const localItems = guestCartPersistence.current ? latestItems.current : initial();
         guestCartPersistence.current = localItems.length > 0;
+        latestItems.current = localItems;
         dispatch({ type: 'REPLACE', items: localItems });
         hydratedGuestCart.current = true;
       }
+      setReadyOwner(null);
       return undefined;
     }
 
@@ -163,6 +172,7 @@ export function CartProvider({ children }) {
         latestItems.current = merged;
         dispatch({ type: 'REPLACE', items: merged });
         loadedServerCart.current = true;
+        setReadyOwner(userId);
         if (localItems.length || actions.length) {
           serverDirty.current = true;
           return customerApi.setCart(merged, { signal: controller.signal }).then(() => {
@@ -179,13 +189,17 @@ export function CartProvider({ children }) {
       ? navigator.locks.request(`daja:cart-merge:${userId}`, { signal: controller.signal }, load)
       : load();
     pendingLoad.current = pending;
-    pending.catch((error) => { if (!cancelled) console.error('Cart load error:', error); });
+    pending.catch(error => {
+      if (cancelled) return;
+      if (!loadedServerCart.current) setFailedOwner(userId);
+      console.error('Cart load error:', error);
+    });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [hasDecision, authReady, userId]);
+  }, [hasDecision, authReady, userId, attempt]);
 
   useEffect(() => {
     if (!hasDecision || !userId) return undefined;
@@ -269,7 +283,7 @@ export function CartProvider({ children }) {
       return () => clearTimeout(t);
     }
 
-    if (!hydratedGuestCart.current || !guestCartPersistence.current) return undefined;
+    if (items !== latestItems.current || !hydratedGuestCart.current || !guestCartPersistence.current) return undefined;
     writeStoredValue('cart', JSON.stringify(items), 'necessary');
     return undefined;
   }, [hasDecision, authReady, items, userId]);
@@ -289,6 +303,19 @@ export function CartProvider({ children }) {
     return () => window.removeEventListener('daja:before-logout', flush);
   }, [userId]);
 
+  useEffect(() => {
+    if (userId || !hasDecision || !authReady) return;
+    const sync = event => {
+      if (event.storageArea !== window.localStorage || (event.key !== 'cart' && event.key !== null)) return;
+      const value = initial();
+      latestItems.current = value;
+      guestCartPersistence.current = value.length > 0;
+      dispatch({ type: 'REPLACE', items: value });
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [userId, hasDecision, authReady]);
+
   const total = useMemo(
     () => items.reduce((sum, item) => sum + item.price * item.qty, 0),
     [items],
@@ -296,7 +323,8 @@ export function CartProvider({ children }) {
   const count = useMemo(() => items.reduce((sum, item) => sum + item.qty, 0), [items]);
   const customerDispatch = useCallback((action) => {
     if (!['REPLACE', 'UPDATE_PRODUCT', 'REMOVE_PRODUCT'].includes(action?.type)) {
-      latestItems.current = reducer(latestItems.current, action);
+      const base = !userId && !hydratedGuestCart.current && !guestCartPersistence.current ? initial() : latestItems.current;
+      latestItems.current = reducer(base, action);
       if (!userId) {
         guestCartPersistence.current = true;
         writeStoredValue('cart', JSON.stringify(latestItems.current), 'necessary');
@@ -305,11 +333,13 @@ export function CartProvider({ children }) {
         if (!loadedServerCart.current) pendingActions.current.push(action);
       }
     }
-    dispatch(action);
+    if (!userId && guestCartPersistence.current && !hydratedGuestCart.current) {
+      dispatch({ type: 'REPLACE', items: latestItems.current });
+    } else dispatch(action);
   }, [userId]);
 
   return (
-    <CartCtx.Provider value={{ items, cart: items, dispatch: customerDispatch, total, count }}>
+    <CartCtx.Provider value={{ items, cart: items, dispatch: customerDispatch, total, count, ready: readyOwner === userId || (mounted && !hasDecision && !userId), loadFailed: Boolean(userId && failedOwner === userId), retry }}>
       {children}
     </CartCtx.Provider>
   );

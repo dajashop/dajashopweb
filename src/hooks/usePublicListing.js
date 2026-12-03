@@ -21,6 +21,9 @@ function requestListing(route, admin, signal, force = false, previous) {
 export default function usePublicListing(route, seedField, enabled = true, includeHiddenForAdmin = false) {
   const page = usePageData();
   const { hasDecision, preferencesAllowed } = useConsent();
+  const staffLive = includeHiddenForAdmin && hasDecision;
+  const previewAllowed = useRef(preferencesAllowed);
+  useEffect(() => { previewAllowed.current = preferencesAllowed; }, [preferencesAllowed]);
   const seed = page?.data?.[seedField];
   const cacheKey = listingKey(route, includeHiddenForAdmin);
   const brandPage = enabled && persistentCatalogKey(listingKey(route, false)) === 'brand';
@@ -80,16 +83,21 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     let requestController;
     let homeRetryTimer;
     let retriedHome = false;
+    let pendingReady;
+    const matchesRevision = (value, revision) => Boolean(revision && value?.catalogRevision === revision &&
+      !staleCatalog(value) && value?._catalogCache?.freshUntil > Date.now());
     const load = async (force = false, restore = false, productRefresh = false) => {
       if (controller.signal.aborted) return;
       window.clearTimeout(homeRetryTimer);
       requestController?.abort();
+      pendingReady = undefined;
       requestController = new AbortController();
       const signal = requestController.signal;
       const requestSequence = ++sequence;
       const active = () => !signal.aborted && requestSequence === sequence;
       setState(previous => ({ ...previous, request: cacheKey, pending: true, error: null,
         productRefresh: productRefresh && !previous.error && (!previous.pending || previous.productRefresh) }));
+      let confirmed;
       const finishForeground = beginCatalogForeground();
       try {
         if (restore && !includeHiddenForAdmin && !known && !catalogRequestPending(cacheKey)) {
@@ -103,9 +111,11 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
             setState({ route: cacheKey, request: cacheKey, scope, data: known, error: null, pending: true });
           }
         }
-        const result = await requestListing(route, includeHiddenForAdmin, signal, force, known);
+        const joinInitialRead = restore && catalogRequestPending(cacheKey);
+        const result = await requestListing(route, includeHiddenForAdmin, signal, force && !joinInitialRead, known);
         if (!active()) return;
         retriedHome = false;
+        confirmed = result;
         known = result;
         showResult(result);
       } catch (failure) {
@@ -124,11 +134,25 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
             if (document.visibilityState === 'visible') void load();
           }, 5_000);
         }
-      } finally { finishForeground(); }
+      } finally {
+        finishForeground();
+        if (active()) {
+          requestController = undefined;
+          const ready = pendingReady;
+          pendingReady = undefined;
+          if (ready && !matchesRevision(confirmed, ready.revision)) void load(true);
+        }
+      }
     };
     if (!includeHiddenForAdmin && !initial) void load(true, true);
     else if (!cachedResource(cacheKey, true)) void load(false, true);
     const refresh = event => {
+      if (event.detail?.ready) {
+        if (includeHiddenForAdmin) return;
+        if (requestController) pendingReady = event.detail;
+        else if (!matchesRevision(known, event.detail.revision)) void load(true);
+        return;
+      }
       if (event.detail?.recheck) {
         if (!includeHiddenForAdmin && !catalogRequestPending(cacheKey)) void load(true);
         return;
@@ -137,19 +161,22 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       const keepCards = route.startsWith('page?') && (event.detail?.scope === 'listings' ||
         event.detail?.scope === 'staff-listings' || event.detail?.productId || event.detail?.id || event.detail?.slug);
       if (!keepCards) known = null;
-      if (!keepCards && firstPage && preferencesAllowed) {
+      if (!keepCards && firstPage && previewAllowed.current) {
         setState({ route: cacheKey, request: cacheKey, scope, data: listingPreview(cacheKey), error: null, pending: true });
       }
       const { productKeys, productId, id, slug } = event.detail || {};
       void load(true, false, Boolean(productKeys?.length || productId || id || slug));
     };
-    const onFocus = () => { if (document.visibilityState === 'visible' && (!includeHiddenForAdmin || !cachedResource(cacheKey, true))) void load(!includeHiddenForAdmin); };
+    const onFocus = () => {
+      if (document.visibilityState === 'visible' && !requestController && !cachedResource(cacheKey, true)) void load(!includeHiddenForAdmin);
+    };
+    document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onFocus);
     window.addEventListener(catalogInvalidationEvent, refresh);
     const retry = () => { invalidateCatalogResource(cacheKey); void load(true); };
     retryAction.current = retry;
-    const unsubscribe = hasDecision && includeHiddenForAdmin ? subscribeStaffCatalogRealtime(event => {
+    const unsubscribe = staffLive ? subscribeStaffCatalogRealtime(event => {
       if (!event.data?.listingsViaDatabase && ['product.updated', 'catalog.variant-groups.updated', 'catalog.taxonomy.updated'].includes(event.event)) {
         const { productId, slug } = event.data || {};
         handleCatalogInvalidation({ scope: 'staff-listings', productId, slug }, false);
@@ -160,12 +187,13 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       requestController?.abort();
       window.clearTimeout(homeRetryTimer);
       unsubscribe?.();
+      document.removeEventListener('visibilitychange', onFocus);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onFocus);
       window.removeEventListener(catalogInvalidationEvent, refresh);
       if (retryAction.current === retry) retryAction.current = null;
     };
-  }, [route, cacheKey, scope, enabled, includeHiddenForAdmin, hasDecision, preferencesAllowed, firstPage]);
+  }, [route, cacheKey, scope, enabled, includeHiddenForAdmin, staffLive, firstPage]);
   useEffect(() => {
     if (!enabled || !current || state.route !== cacheKey || state.pending || staleCatalog(current) ||
         !route.startsWith('page?') || !backgroundCatalogAllowed() || typeof IntersectionObserver === 'undefined' ||

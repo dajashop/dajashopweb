@@ -113,7 +113,7 @@ export default function ProductGallery({ product, loading = false }) {
             <ClientOnly><Watch3DViewer modelUrl={activeItem.src} /></ClientOnly>
           </div>
         ) : (
-          <div
+          <button type="button" aria-haspopup="dialog" disabled={!activeItem} aria-label={translateText('Uvećaj sliku: {name}', { name: mainImageAlt })}
             className="view-image-wrapper cursor-zoom-in relative overflow-hidden"
             onClick={event => {
               if (!activeItem) return;
@@ -134,10 +134,10 @@ export default function ProductGallery({ product, loading = false }) {
               alt={translateText(mainImageAlt)}
               className="product__img-full"
             />
-            <div className="absolute bottom-4 right-4 bg-black/60 backdrop-blur-sm text-white p-2.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none transform translate-y-2 group-hover:translate-y-0">
+            <span className="absolute bottom-4 right-4 bg-black/60 backdrop-blur-sm text-white p-2.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none transform translate-y-2 group-hover:translate-y-0">
               <Maximize2 size={20} />
-            </div>
-          </div>
+            </span>
+          </button>
         )}
       </div>
 

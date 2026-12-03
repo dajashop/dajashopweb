@@ -1,3 +1,4 @@
+import { CartLoading } from '../components/StorefrontLoading.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -64,7 +65,7 @@ const noAddresses = [];
 const normalizeEmail = email => (email || '').trim().toLowerCase();
 export default function Checkout() {
  const { t, money, moneyRsd, displayCurrency } = useStorefront();
- const { items, total, dispatch } = useCart();
+ const { items, total, dispatch, ready, loadFailed, retry: retryCart } = useCart();
  const { user, authReady, register, showAuth } = useAuth();
  const promo = usePromo({user,authReady,items,total});
  const health = useCheckoutAvailability();
@@ -413,6 +414,7 @@ export default function Checkout() {
   ? <div className="flow-primary flow-action-received">{actionContent}</div>
   : <button type="button" className="flow-primary" disabled={!authReady || busy || promo.loading || !items.length} onClick={next}>{actionContent}</button>;
  const receiptContact = order ? order.customer?.email : form.formData.email;
+ if (!ready && !order) return <CartLoading checkout failed={loadFailed} retry={retryCart} />;
  return <div className={`checkout-page checkout-flow${finalStage ? ' flow-confirmation' : ''}${order ? ' flow-received' : ''}`}><SEOHead title={t('Plaćanje')} noIndex/><div ref={layout} className="flow-layout"><div className="flow-left"><div ref={heading} tabIndex={-1} className="flow-heading">
  {!order && <div className="flow-step-intro">
   <h1>{t('Završite kupovinu')}</h1><p className="flow-muted">{t('Dostava je dostupna u Srbiji. Plaćanje je pouzećem u dinarima.')}</p>

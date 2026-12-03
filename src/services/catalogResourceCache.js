@@ -155,7 +155,7 @@ export function catalogAffected(key, value, detail = {}) {
   return key.startsWith('listing:') || key.startsWith('admin:') || key.startsWith('collections:');
 }
 
-function invalidate(matches, disk = false, changedProduct, keepPages = false) {
+function invalidate(matches, disk = false, changedProduct, keepPages = false, keepListingRequests = false) {
   const retain = key => keepPages && /^(?:listing|admin):page\?/.test(key);
   for (const [key, page] of listingPreviews) {
     if (!matches(key, page)) continue;
@@ -173,6 +173,7 @@ function invalidate(matches, disk = false, changedProduct, keepPages = false) {
     else listingPreviews.delete(key);
   }
   for (const [key, entry] of requests) {
+    if (keepListingRequests && key.startsWith('listing:')) continue;
     if (!matches(key, entries.get(key)?.value)) continue;
     requests.delete(key);
     entry.controller.abort();
@@ -209,8 +210,14 @@ export function handleCatalogInvalidation(detail = {}, broadcast = true) {
     : slugs.length || ids.length
       ? item => slugs.includes(item.slug) || ids.includes(item.id) || ids.includes(item.productId)
       : null;
-  invalidate((key, value) => catalogAffected(key, value, detail), detail.scope !== 'staff-listings', changedProduct,
-    detail.scope === 'listings' || detail.scope === 'staff-listings' || Boolean(changedProduct));
+  const matches = (key, value) => {
+    if (detail.ready && key.startsWith('admin:')) return false;
+    if (detail.ready && key.startsWith('listing:') && value?._catalogCache?.freshUntil > Date.now() &&
+        !staleCatalog(value) && (!detail.revision || value.catalogRevision === detail.revision)) return false;
+    return catalogAffected(key, value, detail);
+  };
+  invalidate(matches, detail.scope !== 'staff-listings', changedProduct,
+    detail.scope === 'listings' || detail.scope === 'staff-listings' || Boolean(changedProduct), detail.ready);
   window.dispatchEvent(new CustomEvent(updates, { detail }));
   if (broadcast) channel?.postMessage(detail);
 }

@@ -1,4 +1,4 @@
-import { translate } from '../localization/translate.js';
+import { translate } from '#storefront-i18n';
 import { pathLanguage } from '../localization/paths.js';
 import { responseErrorMetadata, safeApiErrorMessage } from './publicApiError.js';
 

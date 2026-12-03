@@ -28,7 +28,12 @@ function collect(key, visited = new Set(), assets = { js: new Set(), css: new Se
 }
 const shared = entry ? collect('index.html') : { js: new Set(), css: new Set() };
 const routeAssets = Object.fromEntries(Object.entries(publicPageFiles).map(([name, file]) => {
-  const assets = collect('src/' + file.slice(2));
+  const path = 'src/' + file.slice(2);
+  // Rollup can emit an entry facade under its chunk name when it also exports shared code.
+  const moduleName = path.split('/').pop().replace(/\.jsx$/, '');
+  const candidates = Object.keys(manifest).filter(key => manifest[key].isDynamicEntry && manifest[key].name === moduleName);
+  const key = manifest[path] ? path : candidates.length === 1 ? candidates[0] : path;
+  const assets = collect(key);
   return [name, {
     js: [...assets.js].filter(asset => !shared.js.has(asset)),
     css: [...assets.css].filter(asset => !shared.css.has(asset)),

@@ -22,3 +22,7 @@
 .search-listing__message p {
   width: 100%;
 }
+
+.search-listing { min-height: 72vh; }
+@media (max-width: 640px) { .search-listing .loading-catalog > .product-card:nth-of-type(n+3) { display: none; } }
+@media (max-width: 379px) { .search-listing .loading-catalog > .product-card:nth-of-type(n+2) { display: none; } }

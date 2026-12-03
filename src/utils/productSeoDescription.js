@@ -1,5 +1,5 @@
 import { descriptionText, metaDescription } from '../components/description.js';
-import { translate } from '../localization/translate.js';
+import { translate } from '#storefront-i18n';
 
 const normalizeKey = (value) => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\s_-]+/g, '_');
 const watchSpecs = [

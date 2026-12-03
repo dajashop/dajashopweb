@@ -39,6 +39,13 @@ export default function Account() {
 
   if (!authReady) return <AccountSkeleton section={activeTab} />;
 
+  if (!user && activeTab === 'wishlist') return <div className="container account-page">
+    <SEOHead title={translateText('Lista želja')} noIndex />
+    <p>{translateText('Sačuvano u ovom pregledaču')}</p>
+    <WishlistSection guest />
+    <button type="button" className="btn-link-primary" onClick={() => showAuth('login')}>{translateText('Prijavi se')}</button>
+  </div>;
+
   if (!user) {
     return (
       <div className="container account-page centered">

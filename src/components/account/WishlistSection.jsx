@@ -50,7 +50,7 @@ function WishlistAlertButton({ item, alerts }) {
   </>;
 }
 
-function WishlistSection() {
+function WishlistSection({ guest = false }) {
   const { t: translateText, money } = useStorefront();
 
   const { wishlist, removeFromWishlist, addToWishlist, flushWishlist } = useWishlist();
@@ -118,7 +118,7 @@ function WishlistSection() {
         <h3>{translateText("Lista želja")}{' '}
           <span className="wishlist-count">{wishlist.length}</span>
         </h3>
-        <WishlistAlertSettings onBeforeSubscribe={flushWishlist} />
+        {!guest && <WishlistAlertSettings onBeforeSubscribe={flushWishlist} />}
       </div>
 
       {wishlist.length === 0 ? (
@@ -127,7 +127,7 @@ function WishlistSection() {
             <Heart size={32} />
           </div>
           <h4 className="text-xl font-bold mb-2">{translateText("Vaša lista je prazna")}</h4>
-          <p className="text-muted mb-6 max-w-md">{translateText("Sačuvajte svoje omiljene modele ovde da biste ih kasnije lakše pronašli.")}</p>
+          <p className="text-muted mb-6 max-w-md">{translateText(guest ? "Satove možeš da sačuvaš dodirom na srce." : "Sačuvajte svoje omiljene modele ovde da biste ih kasnije lakše pronašli.")}</p>
           <Link
             to="/catalog"
             className="px-6 py-3 bg-neutral-300 text-neutral-900 rounded-xl font-bold hover:bg-neutral-400 transition-colors"
@@ -185,7 +185,7 @@ function WishlistSection() {
                 <div className="wishlist-price">{money(item.price)}</div>
 
                 <div className="wishlist-actions">
-                  <WishlistAlertButton item={item} alerts={alerts?.accountId === accountId ? alerts?.items || [] : []} />
+                  {!guest && <WishlistAlertButton item={item} alerts={alerts?.accountId === accountId ? alerts?.items || [] : []} />}
 
                   <button
                     type="button"

@@ -4,6 +4,7 @@ import { stripLanguagePrefix } from '../localization/paths.js';
 
 export const publicPageFiles = {
   Home: './pages/Home.jsx',
+  SearchResults: './pages/SearchResults.jsx',
   Catalog: './pages/Catalog.jsx',
   OtherCatalog: './pages/OtherCatalog.jsx',
   Collections: './pages/Collections.jsx',
@@ -18,7 +19,7 @@ export const publicPageFiles = {
 };
 
 const directPages = {
-  '/': 'Home', '/catalog': 'Catalog', '/muski-satovi': 'Catalog', '/zenski-satovi': 'Catalog',
+  '/search': 'SearchResults', '/': 'Home', '/catalog': 'Catalog', '/muski-satovi': 'Catalog', '/zenski-satovi': 'Catalog',
   '/baterije': 'Catalog', '/naocare': 'Catalog', '/daljinski': 'Catalog',
   '/ostalo': 'OtherCatalog', '/kolekcije-satova': 'Collections', '/about': 'About',
   '/faq': 'FAQ', '/contact': 'Contact', '/usluge': 'Usluge', '/graviranje': 'Engraving',

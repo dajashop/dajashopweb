@@ -1,3 +1,4 @@
+import SearchResults from '../pages/SearchResults.jsx';
 import Home from '../pages/Home.jsx';
 import Catalog from '../pages/Catalog.jsx';
 import OtherCatalog from '../pages/OtherCatalog.jsx';
@@ -11,4 +12,4 @@ import ServiceDetail from '../pages/ServiceDetail.jsx';
 import Engraving from '../pages/Engraving.jsx';
 import LegalDocument from '../pages/LegalDocument.jsx';
 
-export default { Home, Catalog, OtherCatalog, Collections, Product, About, FAQ, Contact, Usluge, ServiceDetail, Engraving, LegalDocument };
+export default { Home, SearchResults, Catalog, OtherCatalog, Collections, Product, About, FAQ, Contact, Usluge, ServiceDetail, Engraving, LegalDocument };

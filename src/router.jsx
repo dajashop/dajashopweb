@@ -7,6 +7,10 @@ import AccountSkeleton from './components/account/AccountSkeleton.jsx';
 import ProductSkeleton from './components/product/ProductSkeleton.jsx';
 import { useStorefront } from './localization/StorefrontContext.jsx';
 
+import { CartLoading } from './components/StorefrontLoading.jsx';
+
+function CheckoutLoading() { return <CartLoading checkout />; }
+
 function LoadingMessage() {
   const { t } = useStorefront();
   return <p role="status">{t('Učitavanje…')}</p>;
@@ -19,9 +23,8 @@ function browserPage(loader, fallback = <LoadingMessage />) {
   };
 }
 import { Routes, Route } from 'react-router-dom';
-const SearchResults = import.meta.env.SSR ? () => null : browserPage(() => import('./pages/SearchResults.jsx'));
-const Cart = import.meta.env.SSR ? () => null : browserPage(() => import('./pages/Cart.jsx'));
-const Checkout = import.meta.env.SSR ? () => null : browserPage(() => import('./pages/Checkout.jsx'));
+const Cart = import.meta.env.SSR ? CartLoading : browserPage(() => import('./pages/Cart.jsx'), <CartLoading />);
+const Checkout = import.meta.env.SSR ? CheckoutLoading : browserPage(() => import('./pages/Checkout.jsx'), <CheckoutLoading />);
 const Account = import.meta.env.SSR ? AccountSkeleton : browserPage(() => import('./pages/Account.jsx'), <AccountSkeleton />);
 const Orders = import.meta.env.SSR ? () => null : browserPage(() => import('./pages/Orders.jsx'));
 const AdminDashboard = import.meta.env.SSR ? AdminDashboardSkeleton : browserPage(() => import('./pages/Admin/AdminDashboard.jsx'), <AdminDashboardSkeleton />);
@@ -33,7 +36,7 @@ import PageStatus from './pages/PageStatus.jsx';
 const OrdersPage = import.meta.env.SSR ? AdminDashboardSkeleton : browserPage(() => import('./pages/Admin/OrdersPage'), <AdminDashboardSkeleton />);
 const Unsubscribe = import.meta.env.SSR ? () => null : browserPage(() => import('./pages/Unsubscribe.jsx'));
 
-const publicPageModules = import.meta.glob('./pages/{Home,Catalog,OtherCatalog,Collections,Products,About,FAQ,Contact,Usluge,ServiceDetail,Engraving,LegalDocument}.jsx');
+const publicPageModules = import.meta.glob('./pages/{Home,SearchResults,Catalog,OtherCatalog,Collections,Products,About,FAQ,Contact,Usluge,ServiceDetail,Engraving,LegalDocument}.jsx');
 const lazyPublicPages = Object.fromEntries(Object.entries(publicPageFiles).map(([name, file]) => [
   name, lazy(publicPageModules[file]),
 ]));
@@ -46,7 +49,7 @@ export async function preloadPublicPage(pathname) {
 }
 
 export default function AppRoutes({ routePages }) {
-  const { Home, Catalog, OtherCatalog, Collections, Product, About, FAQ, Contact, Usluge, ServiceDetail, Engraving, LegalDocument } = { ...lazyPublicPages, ...routePages };
+  const { Home, SearchResults, Catalog, OtherCatalog, Collections, Product, About, FAQ, Contact, Usluge, ServiceDetail, Engraving, LegalDocument } = { ...lazyPublicPages, ...routePages };
   return (
     <Suspense fallback={<LoadingMessage />}>
     <Routes>

@@ -540,6 +540,12 @@ function mergeListingCards(data, previous) {
 }
 
 export const catalogApi = {
+  async recommendations(answers, higher, signal) {
+    const response = await apiRequest('/public/catalog/recommendations', {
+      query: { ...answers, higher: higher ? '1' : undefined }, signal, auth: false,
+    });
+    return { items: response.items.map(normalizeProduct), hasHigher: response.hasHigher };
+  },
   async search(params = {}, { signal, staff = false } = {}) {
     const publicSearch = () => apiRequest('/public/catalog/search', { auth: false, query: params, signal });
     const data = await (staff
@@ -2104,9 +2110,9 @@ export function subscribePublicCatalogRealtime(onEvent, onError) {
     // Room membership is confirmed by the server, after the initial HTTP snapshot.
     recover();
     socket.on('disconnect', recover);
-    socket.on('catalog.ready', ({ live }) => {
+    socket.on('catalog.ready', ({ live, revision }) => {
       setLive(live);
-      handleCatalogInvalidation({ scope: 'listings' }, false);
+      handleCatalogInvalidation({ scope: 'listings', ready: true, revision: live ? revision : null }, false);
     });
     socket.on('catalog.listings.updated', event => {
       if (typeof event.data?.live === 'boolean') setLive(event.data.live);

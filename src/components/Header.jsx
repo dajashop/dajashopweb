@@ -1,3 +1,4 @@
+import LanguageOffer from '../localization/LanguageOffer.jsx';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import React, { useEffect, useState, useRef } from 'react';
 import './Header.css';
@@ -60,7 +61,7 @@ export function StorefrontNotice() {
 export default function Header() {
   const { t: translateText } = useStorefront();
 
-  const { count, cart } = useCart();
+  const { count, cart, ready } = useCart();
   const { count: wishlistCount } = useWishlist();
   const { user, staffReady } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -92,9 +93,9 @@ export default function Header() {
             <span ref={slotRef} className="header__search-slot" aria-hidden="true" />
 
             <div className="header__actions">
-              <Link className="header__cart" to="/cart" aria-label={`${translateText('Korpa')} (${count})`}>
+              <Link className="header__cart" to="/cart" aria-label={ready ? `${translateText('Korpa')} (${count})` : translateText('Korpa')}>
                 <ShoppingBag size={22} />
-                <span className="badge" aria-hidden="true">{count > 99 ? '99+' : count}</span>
+                <span className="badge" style={{ visibility: ready ? undefined : 'hidden' }} aria-hidden="true">{count > 99 ? '99+' : count}</span>
               </Link>
 
               <Link
@@ -103,12 +104,13 @@ export default function Header() {
                 title={translateText("Lista želja")}
               >
                 <Heart size={22} />
-                {wishlistCount > 0 && (
+                {ready && wishlistCount > 0 && (
                   <span className="badge">{wishlistCount > 99 ? '99+' : wishlistCount}</span>
                 )}
               </Link>
 
               <StorefrontPreferences />
+              {!menuOpen && <LanguageOffer mobile />}
               <HeaderLoginButton />
 
               <button

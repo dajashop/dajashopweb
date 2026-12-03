@@ -1,6 +1,6 @@
 import ProgressiveImage from './ui/ProgressiveImage.jsx';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './WatchFinder.css';
 import { motion as Motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
@@ -20,157 +20,10 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ProductCard from './ProductCard.jsx';
-import useProducts from '../hooks/useProducts.js';
+import { catalogInvalidationEvent } from '../services/catalogResourceCache.js';
+import { catalogApi } from '../services/dajaPlatform.js';
 
 const MotionLink = Motion(Link);
-
-function normalizeText(value = '') {
-  return String(value)
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9+]+/g, ' ')
-    .trim();
-}
-
-function includesAny(haystack, needles = []) {
-  if (!haystack || needles.length === 0) return false;
-  return needles.some((needle) => haystack.includes(needle));
-}
-
-function normalizeSpecs(specs = {}) {
-  const normalized = {};
-  Object.entries(specs || {}).forEach(([key, value]) => {
-    const normalizedKey = normalizeText(key);
-    if (!normalizedKey || value == null || value === '') return;
-    normalized[normalizedKey] = String(value);
-  });
-  return normalized;
-}
-
-function readSpecValue(normalizedSpecs, aliases = []) {
-  for (const alias of aliases) {
-    if (normalizedSpecs[alias]) return normalizedSpecs[alias];
-  }
-  return '';
-}
-
-function parseDiameterMm(value) {
-  if (value == null) return null;
-  const nums = String(value)
-    .replace(',', '.')
-    .match(/\d+(?:\.\d+)?/g);
-  if (!nums?.length) return null;
-  const parsed = nums.map(Number).filter(Number.isFinite);
-  if (parsed.length === 0) return null;
-  if (parsed.length >= 2 && /[-–]/.test(String(value))) {
-    return (parsed[0] + parsed[1]) / 2;
-  }
-  return parsed[0];
-}
-
-function getDiameterRange(value) {
-  switch (value) {
-    case '<36mm':
-      return { min: null, max: 36 };
-    case '36-40mm':
-      return { min: 36, max: 40 };
-    case '40-44mm':
-      return { min: 40, max: 44 };
-    case '44mm+':
-      return { min: 44, max: null };
-    default:
-      return null;
-  }
-}
-
-function scoreBudget(price, range) {
-  if (!Array.isArray(range) || !Number.isFinite(price)) {
-    return { score: 0, distance: Infinity };
-  }
-
-  const [min, max] = range;
-  const low = min ?? 0;
-  const hasUpperBound = max != null;
-  const high = hasUpperBound ? max : Number.POSITIVE_INFINITY;
-  const center = hasUpperBound ? (low + max) / 2 : low * 1.2;
-
-  let outsideDistance = 0;
-  if (price < low) outsideDistance = low - price;
-  else if (hasUpperBound && price > high) outsideDistance = price - high;
-
-  const width = hasUpperBound ? Math.max((max || low) - low, 1000) : Math.max(low * 0.6, 7000);
-  const tolerance = Math.max(width * 0.55, 2500);
-
-  if (outsideDistance === 0) {
-    return { score: 5.2, distance: Math.abs(price - center) };
-  }
-
-  const closeness = Math.max(0, 1 - outsideDistance / tolerance);
-  return {
-    score: closeness * 3.2 - 1.2,
-    distance: Math.abs(price - center),
-  };
-}
-
-function scoreDiameter(diameter, range) {
-  if (!range || !Number.isFinite(diameter)) return { score: 0, distance: Infinity };
-
-  const low = range.min ?? Number.NEGATIVE_INFINITY;
-  const high = range.max ?? Number.POSITIVE_INFINITY;
-
-  if (diameter >= low && diameter <= high) return { score: 3.2, distance: 0 };
-
-  const distance = diameter < low ? low - diameter : diameter - high;
-  if (distance <= 1) return { score: 2.1, distance };
-  if (distance <= 2.5) return { score: 1.1, distance };
-  if (distance <= 4) return { score: 0.2, distance };
-  return { score: -1, distance };
-}
-
-function compareFiniteDistance(a, b) {
-  const aFinite = Number.isFinite(a);
-  const bFinite = Number.isFinite(b);
-  if (aFinite && bFinite) return a - b;
-  if (aFinite) return -1;
-  if (bFinite) return 1;
-  return 0;
-}
-
-const SPEC_ALIASES = {
-  stil: ['stil', 'style', 'dizajn'],
-  precnik: [
-    'precnik',
-    'precnik kucista',
-    'precnik kucista mm',
-    'diameter',
-    'case diameter',
-  ],
-  narukvica: ['narukvica', 'kais', 'kais narukvica', 'bracelet', 'strap', 'band'],
-};
-
-const NORMALIZED_SPEC_ALIASES = Object.fromEntries(
-  Object.entries(SPEC_ALIASES).map(([key, aliases]) => [
-    key,
-    aliases.map((alias) => normalizeText(alias)),
-  ]),
-);
-
-const STYLE_TOKENS = {
-  poslovni: ['poslovni', 'business', 'dress', 'elegant', 'classic'],
-  casual: ['casual', 'svakodnev', 'daily', 'everyday', 'urban'],
-  sportski: ['sportski', 'sport', 'g shock', 'gshock', 'chrono', 'active'],
-  outdoor: ['outdoor', 'field', 'trek', 'tactical', 'adventure'],
-  minimal: ['minimal', 'retro', 'vintage', 'clean', 'classic'],
-};
-
-const STRAP_TOKENS = {
-  celik: ['celik', 'steel', 'inox', 'stainless'],
-  koza: ['koza', 'leather'],
-  silikon: ['silikon', 'silicone', 'resin', 'rubber'],
-  platno: ['platno', 'nato', 'canvas', 'textile', 'fabric'],
-  mesh: ['mesh', 'milanese'],
-};
 
 const QUESTIONS = [
   {
@@ -268,12 +121,6 @@ const OPTION_VISUALS = {
   ],
 };
 
-const BUDGET_RANGE_BY_VALUE = Object.fromEntries(
-  QUESTIONS.find((q) => q.key === 'budzet')
-    .options.filter((option) => Array.isArray(option.range))
-    .map((option) => [option.value, option.range]),
-);
-
 const SECTION_VARIANTS = {
   initial: { opacity: 0, y: 18 },
   animate: { opacity: 1, y: 0 },
@@ -365,7 +212,7 @@ const NOTE_CONTENT_VARIANTS_REDUCED = {
   exit: { opacity: 0 },
 };
 
-const RESULTS_PREP_DELAY_MS = 1500;
+
 
 function getOptionVisualKey(questionKey, optionIndex) {
   return `${questionKey}::${optionIndex}`;
@@ -398,177 +245,6 @@ function buildSearchParams(answers) {
   });
 
   return sp;
-}
-
-function filterProducts(answers, products) {
-  if (!Array.isArray(products) || products.length === 0) return [];
-
-  const selectedBudgetRange = BUDGET_RANGE_BY_VALUE[answers.budzet];
-  const selectedDiameterRange = getDiameterRange(answers.precnik);
-  const selectedBrand = normalizeText(answers.brand);
-  const selectedGender = normalizeText(answers.gender);
-  const selectedStyle = normalizeText(answers.stil);
-  const selectedStrap = normalizeText(answers.narukvica);
-
-  const ranked = products
-    .filter((product) => {
-      const dept = normalizeText(product.department || 'satovi');
-      if (dept && dept !== 'satovi') return false;
-      if (product.isVisible === false) return false;
-      return true;
-    })
-    .map((product) => {
-      const normalizedSpecs = normalizeSpecs(product.specs);
-      const price = Number(product.price) || 0;
-      const productBrand = normalizeText(product.brand);
-      const productGender = normalizeText(product.gender);
-      const isProductUnisex = !productGender || productGender.includes('unisex');
-      const styleSource = [
-        readSpecValue(normalizedSpecs, NORMALIZED_SPEC_ALIASES.stil),
-        product.category,
-        product.name,
-      ]
-        .filter(Boolean)
-        .map((value) => normalizeText(value))
-        .join(' ');
-      const strapSource = normalizeText(
-        readSpecValue(normalizedSpecs, NORMALIZED_SPEC_ALIASES.narukvica),
-      );
-      const diameterMm = parseDiameterMm(
-        readSpecValue(normalizedSpecs, NORMALIZED_SPEC_ALIASES.precnik),
-      );
-
-      let score = 0;
-      let matchedCriteria = 0;
-      let hardMisses = 0;
-      let budgetDistance = Infinity;
-      let diameterDistance = Infinity;
-
-      if (selectedBrand) {
-        if (productBrand === selectedBrand) {
-          score += 6.6;
-          matchedCriteria += 1;
-        } else if (
-          productBrand.includes(selectedBrand) ||
-          selectedBrand.includes(productBrand)
-        ) {
-          score += 4.2;
-          matchedCriteria += 1;
-        } else {
-          score -= 3.4;
-          hardMisses += 1;
-        }
-      }
-
-      if (selectedGender) {
-        const wantsUnisex = selectedGender.includes('unisex');
-        if (wantsUnisex) {
-          if (isProductUnisex) {
-            score += 3.2;
-            matchedCriteria += 1;
-          } else {
-            score += 1.2;
-          }
-        } else if (productGender === selectedGender) {
-          score += 4.4;
-          matchedCriteria += 1;
-        } else if (isProductUnisex) {
-          score += 2.1;
-          matchedCriteria += 1;
-        } else {
-          score -= 2.4;
-          hardMisses += 1;
-        }
-      }
-
-      if (selectedBudgetRange) {
-        const budgetResult = scoreBudget(price, selectedBudgetRange);
-        score += budgetResult.score;
-        budgetDistance = budgetResult.distance;
-        if (budgetResult.score >= 3) matchedCriteria += 1;
-      }
-
-      if (selectedStyle) {
-        const styleTokens = STYLE_TOKENS[selectedStyle] || [selectedStyle];
-        if (includesAny(styleSource, styleTokens)) {
-          score += 3.4;
-          matchedCriteria += 1;
-        } else if (styleSource) {
-          score -= 0.9;
-          hardMisses += 1;
-        }
-      }
-
-      if (selectedStrap) {
-        const strapTokens = STRAP_TOKENS[selectedStrap] || [selectedStrap];
-        if (includesAny(strapSource, strapTokens)) {
-          score += 2.8;
-          matchedCriteria += 1;
-        } else if (strapSource) {
-          score -= 0.7;
-        }
-      }
-
-      if (selectedDiameterRange) {
-        const diameterResult = scoreDiameter(diameterMm, selectedDiameterRange);
-        score += diameterResult.score;
-        diameterDistance = diameterResult.distance;
-        if (diameterResult.score >= 2) matchedCriteria += 1;
-        if (diameterResult.score < 0) hardMisses += 1;
-      }
-
-      if (matchedCriteria > 0) {
-        score += matchedCriteria * 0.45;
-      }
-      if (hardMisses >= 3) {
-        score -= 1.4;
-      }
-
-      const popularity = Number(
-        product.popularity ??
-          product.popularityScore ??
-          product.ordersCount ??
-          product.sold ??
-          product.views ??
-          product.viewsCount ??
-          0,
-      );
-      if (Number.isFinite(popularity) && popularity > 0) {
-        score += Math.min(popularity / 5000, 0.7);
-      }
-
-      return {
-        p: product,
-        score,
-        matchedCriteria,
-        hardMisses,
-        budgetDistance,
-        diameterDistance,
-      };
-    });
-
-  const preferred = ranked.filter((item) => item.score > 0);
-  const softFallback = ranked.filter((item) => item.score > -2);
-  const source = preferred.length >= 6 ? preferred : softFallback.length ? softFallback : ranked;
-
-  return source
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      if (b.matchedCriteria !== a.matchedCriteria) {
-        return b.matchedCriteria - a.matchedCriteria;
-      }
-      if (a.hardMisses !== b.hardMisses) return a.hardMisses - b.hardMisses;
-
-      const budgetCmp = compareFiniteDistance(a.budgetDistance, b.budgetDistance);
-      if (budgetCmp !== 0) return budgetCmp;
-
-      const diameterCmp = compareFiniteDistance(a.diameterDistance, b.diameterDistance);
-      if (diameterCmp !== 0) return diameterCmp;
-
-      return (Number(a.p.price) || 0) - (Number(b.p.price) || 0);
-    })
-    .slice(0, 6)
-    .map((item) => item.p);
 }
 
 const HELPERS = {
@@ -622,10 +298,11 @@ export default function WatchFinder({
   const [results, setResults] = useState([]);
   const [submittedAnswers, setSubmittedAnswers] = useState({});
   const [optionLogoFallbacks, setOptionLogoFallbacks] = useState({});
-  const resultsDelayRef = useRef(null);
-
-  const [engaged, setEngaged] = useState(false);
-  const { items: products, loading } = useProducts({ order: 'name', limit: 200, enabled: engaged });
+  const request = useRef(null);
+  const [hasHigher, setHasHigher] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const loading = mode === 'loading';
 
   const totalSteps = QUESTIONS.length;
   const current = QUESTIONS[step];
@@ -720,7 +397,6 @@ export default function WatchFinder({
   const showSelectionScreen = mode === 'loading' || mode === 'results';
 
   const handleStart = () => {
-    setEngaged(true);
     setMode('quiz');
     setStep(0);
   };
@@ -735,32 +411,56 @@ export default function WatchFinder({
     setStep((s) => Math.max(s - 1, 0));
   };
 
-  const clearResultsDelay = () => {
-    if (!resultsDelayRef.current) return;
-    clearTimeout(resultsDelayRef.current);
-    resultsDelayRef.current = null;
-  };
-
-  const submitQuiz = (payload = answers) => {
-    clearResultsDelay();
+  const submitQuiz = useCallback(async (payload, higher = false) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setSubmittedAnswers(payload);
+    setExpanded(higher);
+    setHasHigher(false);
+    setFailed(false);
     setMode('loading');
-    resultsDelayRef.current = setTimeout(() => {
-      const res = filterProducts(payload, products);
-      setResults(res);
-      setMode('results');
-      resultsDelayRef.current = null;
-    }, RESULTS_PREP_DELAY_MS);
-  };
+    try {
+      const response = await catalogApi.recommendations(payload, higher, controller.signal);
+      if (controller.signal.aborted) return;
+      setResults(response.items);
+      setHasHigher(response.hasHigher && !higher);
+    } catch {
+      if (controller.signal.aborted) return;
+      setResults([]);
+      setFailed(true);
+    }
+    setMode('results');
+  }, []);
 
   useEffect(() => {
-    if (mode === 'results' && !loading && Object.keys(submittedAnswers).length) {
-      setResults(filterProducts(submittedAnswers, products));
-    }
-  }, [mode, loading, submittedAnswers, products]);
+    if (mode !== 'results' || failed) return;
+    let timer;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => submitQuiz(submittedAnswers, expanded), 50);
+    };
+    const onCatalog = event => {
+      if (event.detail?.scope === 'listings' && !event.detail.ready && !event.detail.recheck) refresh();
+    };
+    const now = Date.now();
+    const boundaries = results.flatMap(item => [item.saleValidUntil, item.nextSaleStartsAt])
+      .map(Date.parse).filter(time => time > now);
+    const expiry = boundaries.length ? window.setTimeout(refresh, Math.min(2147483647, Math.min(...boundaries) - now + 5)) : null;
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('online',refresh);
+    window.addEventListener(catalogInvalidationEvent,onCatalog);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(expiry);
+      document.removeEventListener('visibilitychange',refresh);
+      window.removeEventListener('online',refresh);
+      window.removeEventListener(catalogInvalidationEvent,onCatalog);
+    };
+  }, [mode, failed, results, submittedAnswers, expanded, submitQuiz]);
 
   const handleSelect = (key, value) => {
-    setEngaged(true);
     const nextAnswers = { ...answers, [key]: value };
     setAnswers(nextAnswers);
     const isLast = step >= totalSteps - 1;
@@ -771,8 +471,16 @@ export default function WatchFinder({
     }
   };
 
+  const emptyResults = <div className="wf-empty">
+    <p>{failed ? translateText('Preporuke trenutno nisu dostupne.') : submittedAnswers.budzet && !expanded
+      ? translateText('Nema modela do {budget} koji odgovaraju tvojim izborima.', { budget: money(Number(submittedAnswers.budzet.split('-')[1])) })
+      : translateText("Još uvek nema predloga — probaj druga pitanja.")}</p>
+    {failed && <button className="btn" type="button" onClick={() => submitQuiz(submittedAnswers, expanded)}>{translateText('Pokušaj ponovo')}</button>}
+    {hasHigher && <button className="btn" type="button" onClick={() => submitQuiz(submittedAnswers, true)}>{translateText('Prikaži i skuplje modele')}</button>}
+  </div>;
+
   const handleReset = () => {
-    clearResultsDelay();
+    request.current?.abort();
     setAnswers({});
     setSubmittedAnswers({});
     setResults([]);
@@ -820,6 +528,7 @@ export default function WatchFinder({
               <ProgressiveImage
                 className="wf-chip__logo"
                 src={visual.logoSrc}
+                loading="eager" width={66} height={32}
                 alt=""
                 decoding="async"
                 onError={() => setOptionLogoFallback(current.key, optionIndex)}
@@ -856,7 +565,7 @@ export default function WatchFinder({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  useEffect(() => () => clearResultsDelay(), []);
+  useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
     if (mode === 'intro' && !hasIntro) {
@@ -925,7 +634,7 @@ export default function WatchFinder({
                 </div>
 
                 {results.length === 0 ? (
-                  <div className="wf-empty">{translateText("Još uvek nema predloga — probaj druga pitanja.")}</div>
+                  emptyResults
                 ) : (
                   <Motion.div
                     className="wf-results__grid"
@@ -982,7 +691,7 @@ export default function WatchFinder({
       {loading && <div className="wf-skeleton">{translateText("Učitavanje predloga…")}</div>}
 
       {!loading && results.length === 0 && (
-        <div className="wf-empty">{translateText("Još uvek nema predloga — probaj druga pitanja.")}</div>
+        emptyResults
       )}
 
       {!loading && results.length > 0 && (
@@ -1010,7 +719,7 @@ export default function WatchFinder({
                 <Link to={`/product/${p.slug}`} className="wf-card-mini__name">
                   {translateText(p.name)}
                 </Link>
-                <div className="wf-card-mini__price">{money(p.price)}</div>
+                <div className="wf-card-mini__price">{money(p.salePrice ?? p.price)}</div>
               </div>
             </Motion.div>
           ))}

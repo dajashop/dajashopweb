@@ -1,5 +1,5 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MapPinned } from 'lucide-react';
 import { useConsent } from '../../context/ConsentContext.jsx';
 import { getShopMapEmbedUrl, SHOP_GOOGLE_MAPS_URL } from '../../services/googleMaps.js';
@@ -10,6 +10,17 @@ export default function GoogleMapEmbed({ title, className = '', ...iframeProps }
 
   const { googleAllowed, requestGooglePermission } = useConsent();
   const [requesting, setRequesting] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const placeholder = useRef(null);
+  useEffect(() => {
+    if (!googleAllowed) { setVisible(false); return; }
+    if (!placeholder.current || visible || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    });
+    observer.observe(placeholder.current);
+    return () => observer.disconnect();
+  }, [googleAllowed, visible]);
 
   const allowGoogle = async () => {
     setRequesting(true);
@@ -42,5 +53,8 @@ export default function GoogleMapEmbed({ title, className = '', ...iframeProps }
     );
   }
 
+  if (!visible) return <div ref={placeholder} className={`google-map-consent-placeholder ${className}`}>
+    <button type="button" onClick={() => setVisible(true)}>{translateText('Učitaj mapu')}</button>
+  </div>;
   return <iframe className={className} title={translateText(title)} src={src} {...iframeProps} />;
 }

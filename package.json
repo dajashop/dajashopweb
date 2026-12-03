@@ -3,6 +3,12 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "imports": {
+    "#storefront-i18n": {
+      "browser": "./src/localization/translateRuntime.js",
+      "default": "./src/localization/translate.js"
+    }
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "node scripts/build.mjs",

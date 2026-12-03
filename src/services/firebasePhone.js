@@ -1,6 +1,6 @@
 import { apiRequest } from './apiClient';
 import { pathLanguage } from '../localization/paths.js';
-import { translate } from '../localization/translate.js';
+import { translate } from '#storefront-i18n';
 
 let capabilitiesRequest;
 let capabilitiesExpiresAt = 0;

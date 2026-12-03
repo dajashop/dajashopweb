@@ -1,3 +1,4 @@
+import visitLanguageBoot from '../localization/visitLanguageBoot.js?raw';
 /* global HTMLRewriter, __DAJA_SSR_RELEASE__, __DAJA_HOME_TEMPLATE__ */
 import { edgeCatalogRoute, isMarketingParameter, publicHtmlKey, readEdgeCatalog, storePublicHtml } from './catalogCache.js';
 import { renderDocument, renderPage } from './entry-server.jsx';
@@ -119,6 +120,14 @@ async function serveRequest(request, env, ctx) {
       headers.set('Cache-Control', 'no-store');
       headers.set('X-Robots-Tag', 'noindex,follow');
       const response = new Response(asset.body, { status: asset.status, headers });
+      if (['/search','/cart','/checkout'].includes(path)) {
+        const template = await asset.text();
+        const page = renderPage(url.pathname + url.search, {}, env.SITE_URL || url.origin);
+        headers.delete('Content-Length');
+        headers.delete('Content-Encoding');
+        headers.delete('ETag');
+        return new Response(request.method === 'HEAD' ? null : renderDocument(template, page), { headers });
+      }
       const rendered = new HTMLRewriter().on('html', { element(element) { element.setAttribute('lang', language); } }).on('meta[name="robots"]', { element(element) {
         element.setAttribute('content', 'noindex,follow');
       } }).transform(response);
@@ -267,17 +276,10 @@ export default {
     if (/^\/(?:api\/v1(?:\/|$)|socket\.io(?:\/|$)|health\/ready$)/.test(path)) return proxyApi(request, env, true);
     const publicPath = stripLanguagePrefix(path);
     const crawler = request.cf?.botManagement?.verifiedBot || /bot\b|crawler|spider|slurp|facebookexternalhit|bingpreview|lighthouse/i.test(request.headers.get('User-Agent') || '');
-    if (request.method === 'GET' && request.headers.get('Accept')?.includes('text/html') && !crawler &&
-        (PUBLIC_PATHS.has(publicPath) || isProductPath(publicPath) || isBrandPath(publicPath))) {
-      const preferred = preferredRequestLanguage(request);
-      if (preferred && preferred !== pathLanguage(path)) {
-        const destination = new URL(request.url);
-        destination.pathname = localizedPath(path, preferred);
-        return new Response(null, { status: 302, headers: {
-          Location: destination.toString(), 'Cache-Control': 'private, no-store', Vary: 'Cookie',
-        } });
-      }
-    }
+    const regionalPage = request.method === 'GET' && !crawler && !isEmailLinkPath(path) &&
+      (PUBLIC_PATHS.has(publicPath) || isProductPath(publicPath) || isBrandPath(publicPath) ||
+       ['/search','/cart','/checkout','/account/wishlist'].includes(publicPath));
+    const preferred = regionalPage ? preferredRequestLanguage(request) : null;
     let response;
     try {
       response = await serveRequest(request, env, ctx);
@@ -313,7 +315,18 @@ export default {
       headers.set('Cache-Control', 'no-store, no-transform');
       headers.delete('ETag');
       headers.delete('Content-Length');
-      response = new HTMLRewriter().on('script', { element(element) {
+      const rewriter = new HTMLRewriter();
+      if (regionalPage) rewriter.on('head', { element(head) {
+        let fallback = '';
+        if (preferred && preferred !== pathLanguage(path)) {
+          const destination = new URL(request.url);
+          destination.pathname = localizedPath(path, preferred);
+          const href = destination.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+          fallback = `<noscript><meta http-equiv="refresh" content="0;url=${href}"></noscript>`;
+        }
+        head.prepend(`<script nonce="${nonce}" data-preferred="${preferred || ''}">${visitLanguageBoot}</script>${fallback}`, { html: true });
+      } });
+      response = rewriter.on('script', { element(element) {
         element.setAttribute('nonce', nonce);
       } }).transform(new Response(response.body, { status: response.status, headers }));
       headers = new Headers(response.headers);

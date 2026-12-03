@@ -9,16 +9,15 @@ const WishlistContext = createContext();
 
 export const useWishlist = () => useContext(WishlistContext);
 
+function readGuestWishlist() {
+  try {
+    const saved = JSON.parse(readStoredValue('daja_wishlist','necessary') || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch { return []; }
+}
+
 export const WishlistProvider = ({ children }) => {
-  const [wishlist, setWishlist] = useState(() => {
-    try {
-      const saved = readStoredValue('daja_wishlist', 'necessary');
-      const items = saved ? JSON.parse(saved) : [];
-      return Array.isArray(items) ? items : [];
-    } catch {
-      return [];
-    }
-  });
+  const [wishlist,setWishlist] = useState([]);
 
   const { flash } = useFlash();
   const { user, authReady } = useAuth();
@@ -47,9 +46,10 @@ export const WishlistProvider = ({ children }) => {
     hasCrossTabState.current = false;
 
     if (previousUserId.current && previousUserId.current !== userId) {
-      removeStoredValue('daja_wishlist');
+      // Only the confirmed server merge consumes guest storage. If it failed,
+      // returning to guest mode must recover the original local list.
       guestWishlistPersistence.current = false;
-      hydratedGuestWishlist.current = true;
+      hydratedGuestWishlist.current = false;
       isServerUpdate.current = true;
       latestWishlist.current = [];
       pendingChanges.current = [];
@@ -60,15 +60,10 @@ export const WishlistProvider = ({ children }) => {
 
     if (!userId) {
       if (!hydratedGuestWishlist.current) {
-        try {
-          const saved = guestWishlistPersistence.current ? latestWishlist.current
-            : JSON.parse(readStoredValue('daja_wishlist', 'necessary') || '[]');
-          const localWishlist = Array.isArray(saved) ? saved : [];
-          guestWishlistPersistence.current = localWishlist.length > 0;
-          setWishlist(localWishlist);
-        } catch {
-          setWishlist([]);
-        }
+        const localWishlist = guestWishlistPersistence.current ? latestWishlist.current : readGuestWishlist();
+        guestWishlistPersistence.current = localWishlist.length > 0;
+        latestWishlist.current = localWishlist;
+        setWishlist(localWishlist);
         hydratedGuestWishlist.current = true;
       }
       return undefined;
@@ -81,13 +76,7 @@ export const WishlistProvider = ({ children }) => {
       .getWishlist({ signal: controller.signal })
       .then((serverList) => {
         if (cancelled) return;
-        let localList = [];
-        try {
-          const saved = JSON.parse(readStoredValue('daja_wishlist', 'necessary') || '[]');
-          localList = Array.isArray(saved) ? saved : [];
-        } catch {
-          localList = [];
-        }
+        const localList = readGuestWishlist();
         let merged = [...(hasCrossTabState.current || serverList)];
         localList.forEach((localItem) => {
           if (!merged.some((item) => item.id === localItem.id)) merged.push(localItem);
@@ -221,7 +210,7 @@ export const WishlistProvider = ({ children }) => {
       return () => clearTimeout(t);
     }
 
-    if (!hydratedGuestWishlist.current || !guestWishlistPersistence.current) return undefined;
+    if (latestWishlist.current !== wishlist || !hydratedGuestWishlist.current || !guestWishlistPersistence.current) return undefined;
     writeStoredValue('daja_wishlist', JSON.stringify(wishlist), 'necessary');
     return undefined;
   }, [hasDecision, authReady, wishlist, userId]);
@@ -241,8 +230,23 @@ export const WishlistProvider = ({ children }) => {
     return () => window.removeEventListener('daja:before-logout', flush);
   }, [userId]);
 
+  useEffect(() => {
+    if (!hasDecision || !authReady || userId) return;
+    const sync = event => {
+      if (event.storageArea !== window.localStorage || (event.key !== 'daja_wishlist' && event.key !== null)) return;
+      const saved = readGuestWishlist();
+      latestWishlist.current = saved;
+      guestWishlistPersistence.current = saved.length > 0;
+      setWishlist(saved);
+    };
+    window.addEventListener('storage',sync);
+    return () => window.removeEventListener('storage',sync);
+  }, [hasDecision,authReady,userId]);
+
+  const guestItems = () => !userId && !hydratedGuestWishlist.current && !guestWishlistPersistence.current
+    ? readGuestWishlist() : latestWishlist.current;
   const updateWishlist = (change) => {
-    const next = change(latestWishlist.current);
+    const next = change(guestItems());
     latestWishlist.current = next;
     setWishlist(next);
     if (!userId) {
@@ -255,7 +259,7 @@ export const WishlistProvider = ({ children }) => {
   };
 
   const toggleWishlist = (product) => {
-    const exists = latestWishlist.current.find((item) => item.id === product.id);
+    const exists = guestItems().find((item) => item.id === product.id);
 
     if (exists) {
       updateWishlist((prev) => prev.filter((item) => item.id !== product.id));

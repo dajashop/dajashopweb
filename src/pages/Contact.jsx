@@ -142,7 +142,7 @@ export default function Contact() {
             <input
               type="text"
               id="name"
-              name="name"
+              name="name" autoComplete="name"
               minLength={2}
               maxLength={160}
               required
@@ -155,7 +155,7 @@ export default function Contact() {
             <input
               type="email"
               id="email"
-              name="email"
+              name="email" autoComplete="email"
               maxLength={240}
               required
               placeholder={translateText("npr. email@domen.com")}
@@ -167,7 +167,7 @@ export default function Contact() {
             <input
               type="tel"
               id="phone"
-              name="phone"
+              name="phone" autoComplete="tel"
               maxLength={60}
               placeholder={translateText("Npr. +381 6x xxx xxxx")}
             />

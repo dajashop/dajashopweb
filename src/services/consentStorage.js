@@ -24,6 +24,8 @@ export function validConsentRecord(record) {
 
 // Restore only consent for the bundled policy version before catalogue effects
 // start. This avoids a network prerequisite for an already permitted disk read.
+let receiptText;
+let receiptValue;
 const initialReceipt = readConsentRecord();
 const initialValid = validConsentRecord(initialReceipt);
 let state = {
@@ -152,8 +154,12 @@ export function readConsentRecord() {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem('dajashop_privacy_receipt');
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    if (raw !== receiptText) {
+      const parsed = raw ? JSON.parse(raw) : null;
+      receiptValue = parsed && typeof parsed === 'object' ? parsed : null;
+      receiptText = raw;
+    }
+    return receiptValue;
   } catch {
     return null;
   }

@@ -222,7 +222,8 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
 
     if (stored) { publish(stored); if (!staffScope && !suggestions) void fetchPhase(); }
     else {
-      setState({ ...queryState, data: null, loading: true, error: null });
+      setState(previous => ({ ...queryState, data: !suggestions && previous.key === key && previous.revision === revision
+        ? previous.data : null, loading: true, error: null }));
       if (suggestions && !immediate) timer = window.setTimeout(() => fetchPhase('instant'), 60);
       else void fetchPhase(suggestions ? 'instant' : undefined);
     }

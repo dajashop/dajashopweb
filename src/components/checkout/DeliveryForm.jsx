@@ -351,7 +351,7 @@ export default function DeliveryForm({
 
   // --- GOOGLE MAPS INIT ---
   useEffect(() => {
-    if (!googleAllowed) {
+    if (!googleAllowed || step !== 1) {
       setMapsReady(false);
       setMapsLoadError(false);
       return undefined;
@@ -374,7 +374,7 @@ export default function DeliveryForm({
     return () => {
       cancelled = true;
     };
-  }, [googleAllowed]);
+  }, [googleAllowed, step]);
 
   // --- CLICK OUTSIDE ---
   useEffect(() => {

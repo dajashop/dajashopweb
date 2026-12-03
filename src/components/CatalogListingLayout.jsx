@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import '../pages/Catalog.css';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
@@ -10,6 +10,7 @@ export default function CatalogListingLayout({
   trail, title, chips, onClear, clearLabel = 'Obriši sve', description, notice, summary, sort, sortOptions, onSort,
   filterProps, filterCount, scrollKey, children,
 }) {
+  const sortId = useId();
   const { t } = useStorefront();
   const [endSlot, setEndSlot] = useState(null);
   const endMarker = useRef(null);
@@ -42,7 +43,7 @@ export default function CatalogListingLayout({
             <div className="catalog__sort-block">
               <span className="catalog__sort-label">{t('Sortiraj')}</span>
               <div className="catalog__sort relative">
-                <select value={sort} onChange={event => onSort(event.target.value)} aria-label={t('Sortiraj')}
+                <select id={sortId} name="sort" value={sort} onChange={event => onSort(event.target.value)} aria-label={t('Sortiraj')}
                   className="catalog__sort-select text-sm font-semibold text-text bg-white border border-(--color-border) rounded-full pl-3 pr-9 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.05)] hover:-translate-y-[1px] transition-transform duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40">
                   {sortOptions.map(option => <option key={option.value} value={option.value}>{t(option.label)}</option>)}
                 </select>

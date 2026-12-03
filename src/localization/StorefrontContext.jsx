@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { API_BASE_URL } from '../services/apiClient.js';
 import { isNecessaryStorageAllowed, readStoredValue, writeStoredValue } from '../services/consentStorage.js';
 import { formatMoney } from '../utils/currency.js';
-import { translate } from './translate.js';
+import { translate } from '#storefront-i18n';
 import { localizedPath } from './paths.js';
 import { LANGUAGE_COOKIE } from './region.js';
 
@@ -41,6 +41,11 @@ export function StorefrontProvider({ children, initialLanguage = 'sr' }) {
 
   const setLanguage = useCallback(code => {
     if (!LANGUAGES.some(item => item.code === code)) return;
+    try {
+      sessionStorage.removeItem('daja:visit-language:choice');
+      sessionStorage.removeItem('daja:visit-language:offer');
+    } catch { /* Private browsing. */ }
+    window.dispatchEvent(new Event('daja:language-offer'));
     writeStoredValue(LANGUAGE_KEY, code);
     document.cookie = `${LANGUAGE_COOKIE}=${code}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
     if (code !== language) {
@@ -62,7 +67,7 @@ export function StorefrontProvider({ children, initialLanguage = 'sr' }) {
       restored.current = true;
       const savedCurrency = chosen.current.currency || readStoredValue(CURRENCY_KEY);
       if (CURRENCIES.some(item => item.code === savedCurrency)) updateCurrency(savedCurrency);
-      writeStoredValue(LANGUAGE_KEY, language);
+
       if (chosen.current.currency) writeStoredValue(CURRENCY_KEY, chosen.current.currency);
     };
     const sync = event => {

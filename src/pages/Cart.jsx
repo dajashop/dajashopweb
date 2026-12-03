@@ -1,3 +1,4 @@
+import { CartLoading } from '../components/StorefrontLoading.jsx';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import React, { useState, useEffect, useRef } from 'react';
 import './Cart.css';
@@ -171,7 +172,7 @@ export default function Cart() {
 
   const [previewItem, setPreviewItem] = useState(null);
   const reduceMotion = useReducedMotion();
-  const { items, total, dispatch } = useCart();
+  const { items, total, dispatch, ready, loadFailed, retry: retryCart } = useCart();
   const { showUndo } = useUndo();
   const { user, authReady } = useAuth();
   const saved = useSavedCartItems(user);
@@ -267,6 +268,7 @@ export default function Cart() {
     });
   };
 
+  if (!ready) return <CartLoading failed={loadFailed} retry={retryCart} />;
   return (
     <div className="cart container">
       <SEOHead title={translateText("Korpa")} noIndex={true} />

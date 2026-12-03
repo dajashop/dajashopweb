@@ -1,3 +1,4 @@
+import '../localization/translate.js';
 import React from 'react';
 import { renderToString } from 'react-dom/server.browser';
 import { StaticRouter } from 'react-router-dom';

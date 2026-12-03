@@ -1,6 +1,6 @@
 import * as legacy from './apiClientLegacy.js';
 import { responseErrorMetadata, safeApiErrorMessage } from './publicApiError.js';
-import { translate } from '../localization/translate.js';
+import { translate } from '#storefront-i18n';
 import { pathLanguage } from '../localization/paths.js';
 
 // Explicit rollback switch. New web builds use same-origin HttpOnly cookies.
@@ -21,8 +21,12 @@ const staffListeners = new Set();
 let sessionChannel;
 function publishSessionChange() { sessionChannel?.postMessage('changed'); }
 
-function csrfCookie() {
+async function csrfCookie() {
   if (typeof document === 'undefined') return '';
+  if (typeof window.cookieStore?.get === 'function') {
+    try { return (await window.cookieStore.get('__Host-daja_csrf'))?.value || ''; }
+    catch { /* Embedded browsers may only expose document.cookie. */ }
+  }
   return document.cookie.split(';').map(value => value.trim()).find(value => value.startsWith('__Host-daja_csrf='))?.slice('__Host-daja_csrf='.length) || '';
 }
 const emit = listeners => listeners.forEach(listener => listener());
@@ -56,7 +60,7 @@ async function read(response) {
 
 export async function initializeBrowserSession(force = false) {
   if (!BROWSER_SESSIONS_ENABLED) return;
-  if (!force && initialized && csrfCookie()) return;
+  if (!force && initialized && await csrfCookie()) return;
   initializing ??= (async () => {
     discardLegacyTokens();
     const response = await fetchSafe(`${API_BASE_URL}/customer-auth/browser-session`, {
@@ -114,7 +118,7 @@ async function refreshCustomer() {
       await initializeBrowserSession();
       const response = await fetchSafe(`${API_BASE_URL}/customer-auth/refresh`, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', 'X-Daja-CSRF': csrfCookie() },
+        headers: { 'Content-Type': 'application/json', 'X-Daja-CSRF': await csrfCookie() },
         body: '{}', signal: AbortSignal.timeout(20_000)
       });
       const data = await read(response); setAuthTokens(data, { notify: false });
@@ -199,7 +203,7 @@ export async function apiRequest(path, options = {}) {
   const requestHeaders = new Headers(headers);
   requestHeaders.delete('Authorization');
   if (staffRequest) requestHeaders.set('X-Daja-Session-Kind', 'staff');
-  if (mutation) requestHeaders.set('X-Daja-CSRF', csrfCookie());
+  if (mutation) requestHeaders.set('X-Daja-CSRF', await csrfCookie());
   let payload = body;
   if (body != null && !(body instanceof FormData) && !(body instanceof Blob) && typeof body !== 'string') {
     requestHeaders.set('Content-Type', 'application/json'); payload = JSON.stringify(body);

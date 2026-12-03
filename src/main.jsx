@@ -20,7 +20,10 @@ async function start() {
   const pathname = window.location.pathname;
   const language = pathLanguage(pathname);
   const hydrate = Boolean(pageData && root.hasChildNodes());
-  const routePages = hydrate && !pageData.errorStatus ? await preloadPublicPage(pathname) : undefined;
+  const [, routePages] = await Promise.all([
+    language === 'en' ? import('./localization/translate.js') : undefined,
+    hydrate && !pageData.errorStatus ? preloadPublicPage(pathname) : undefined,
+  ]);
   const app = (
     <React.StrictMode>
       <BrowserRouter basename={language === 'en' ? '/en' : '/'}>

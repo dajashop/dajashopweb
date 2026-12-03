@@ -1,6 +1,6 @@
 import { preloadProductImage } from '../../utils/productImageFormats.js';
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   motion,
   AnimatePresence,
@@ -20,6 +20,16 @@ import ProgressiveImage from '../ui/ProgressiveImage.jsx';
 export default function ImageGalleryModal({ images, initialIndex, displayedPhoto, onClose, containThumbnails = false }) {
   const { t: translateText } = useStorefront();
 
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    const previous = document.activeElement;
+    element.showModal();
+    return () => {
+      element.close();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, []);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [isZoomed, setIsZoomed] = useState(false);
   const [imageStatus, setImageStatus] = useState(displayedPhoto ? 'ready' : 'loading');
@@ -56,7 +66,6 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
   // Navigacija tastaturom
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
       if (!isZoomed) {
         if (e.key === 'ArrowLeft') changeImage('prev');
         if (e.key === 'ArrowRight') changeImage('next');
@@ -95,6 +104,8 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
   };
 
   return (
+    <dialog ref={dialog} aria-label={translateText('Galerija slika')} onCancel={event => { event.preventDefault(); onClose(); }}
+      className="product-gallery-dialog">
     <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
@@ -104,7 +115,8 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
         className="fixed inset-0 z-200 bg-black/95 backdrop-blur-md flex flex-col items-center justify-center"
       >
         <button
-          onClick={onClose}
+          type="button" aria-label={translateText('Zatvori galeriju')}
+          onClick={event => { event.stopPropagation(); onClose(); }}
           className="absolute top-5 right-5 p-3 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors z-250"
         >
           <X size={24} />
@@ -114,7 +126,7 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
           {/* Strelice */}
           {images.length > 1 && !isZoomed && (
             <>
-              <button
+              <button type="button" aria-label={translateText('Prethodna slika')}
                 onClick={(e) => {
                   e.stopPropagation();
                   changeImage('prev');
@@ -123,7 +135,7 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
               >
                 <ChevronLeft size={24} />
               </button>
-              <button
+              <button type="button" aria-label={translateText('Sledeća slika')}
                 onClick={(e) => {
                   e.stopPropagation();
                   changeImage('next');
@@ -218,10 +230,10 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
             )}
 
             {isImgLoaded && (
-              <div className="absolute bottom-4 right-4 bg-black/50 px-3 py-1.5 rounded-full text-white text-xs font-medium pointer-events-none flex items-center gap-2 backdrop-blur-sm border border-white/10 z-210">
+              <button type="button" onClick={toggleZoom} aria-pressed={isZoomed} className="absolute bottom-4 right-4 bg-black/50 px-3 py-1.5 rounded-full text-white text-xs font-medium flex items-center gap-2 backdrop-blur-sm border border-white/10 z-210">
                 {isZoomed ? <ZoomOut size={14} /> : <ZoomIn size={14} />}
                 {translateText(isZoomed ? 'Klikni za izlaz' : 'Klikni za zum')}
-              </div>
+              </button>
             )}
           </div>
         </div>
@@ -234,7 +246,7 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
           >
             {images.map((img, idx) => (
               <button
-                key={idx}
+                key={idx} type="button" aria-label={translateText('Slika {number}', { number: idx + 1 })} aria-pressed={currentIndex === idx}
                 onClick={(e) => {
                   e.stopPropagation();
                   selectImage(idx);
@@ -256,5 +268,6 @@ export default function ImageGalleryModal({ images, initialIndex, displayedPhoto
         )}
       </motion.div>
     </AnimatePresence>
+    </dialog>
   );
 }
