@@ -2,6 +2,13 @@
 <html lang="sr">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        if (sessionStorage.getItem('daja:prelaunch-notice-dismissed') === '1') {
+          document.documentElement.dataset.noticeDismissed = '1';
+        }
+      } catch {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Daja Shop | Vreme je da zablistaš</title>
     <meta

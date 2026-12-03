@@ -1,5 +1,7 @@
 import { stripLanguagePrefix } from '../localization/paths.js';
 
+export const SEARCH_INPUT_DELAY_MS = 300;
+
 const departments = new Set(['satovi', 'naocare', 'baterije', 'daljinski']);
 
 export function preferredSearchDepartment({ pathname, search }) {

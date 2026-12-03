@@ -17,7 +17,6 @@ export default function SearchBar() {
   const { t: translateText } = useStorefront();
 
   const [q, setQ] = useState('');
-  const [pasted, setPasted] = useState(false);
   const [literal, setLiteral] = useState(false);
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -27,7 +26,7 @@ export default function SearchBar() {
   const navigate = useNavigate(); const location = useLocation();
   const id = `search-${useId().replace(/:/g, '')}`;
   const preferDepartment = preferredSearchDepartment(location);
-  const { data, loading, error, retry, previewPhrases } = useCatalogSearch({ q, preferDepartment, enabled: open, literal, immediate: pasted });
+  const { data, loading, error, retry, previewPhrases } = useCatalogSearch({ q, preferDepartment, enabled: open, literal });
   const staffScope = useStaffCatalogScope();
   const { preferencesAllowed, openSettings } = useConsent();
   const startDisplayTiming = useSearchDisplayTiming({ panel, query: q, open, data, loading, previewPhrases, staff: staffScope });
@@ -59,7 +58,6 @@ export default function SearchBar() {
   function submit() { runSearch(q, literal); }
   function typeQuery(event) {
     startDisplayTiming(event.target.value);
-    setPasted(event.nativeEvent.inputType === 'insertFromPaste' || event.nativeEvent.inputType === 'insertFromDrop');
     setLiteral(false);
     setQ(event.target.value);
   }

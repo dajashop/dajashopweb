@@ -3,6 +3,7 @@ import { useStorefront } from '../../localization/StorefrontContext.jsx';
 import { useConsent } from '../../context/ConsentContext.jsx';
 import { seoConfig } from '../../config/seo.js';
 import brandLogo from '../../assets/dajashop-logo.svg';
+import './CheckoutShell.css';
 
 export default function CheckoutFooter() {
   const { t } = useStorefront();
@@ -11,7 +12,7 @@ export default function CheckoutFooter() {
   return <footer className="checkout-footer">
     <div className="container">
       <div className="checkout-footer__grid">
-        <div><Link to="/" aria-label="DajaShop"><img src={brandLogo} alt="DajaShop" width="100" /></Link>
+        <div><Link to="/" aria-label="DajaShop"><img src={brandLogo} alt="DajaShop" width="100" height="58" /></Link>
           <p>{t('Originalni satovi i podrška pri kupovini.')}</p><small>{t('PIB')}: 104852069</small></div>
         <div><h2>{t('Pomoć pri kupovini')}</h2>
           <a href={`tel:${business.phone}`}>{business.phone}</a>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { catalogApi, subscribePublicCatalogRealtime, subscribeStaffCatalogRealtime } from '../services/dajaPlatform.js';
 import { catalogInvalidationEvent } from '../services/catalogResourceCache.js';
 import { urlSlug } from '../utils/catalogUrls.js';
+import { SEARCH_INPUT_DELAY_MS } from '../utils/searchContext.js';
 import { apiRequest, onStaffAccessTokenChange } from '../services/apiClient.js';
 import { useStorefront } from '../localization/StorefrontContext.jsx';
 import { useConsent } from '../context/ConsentContext.jsx';
@@ -23,8 +24,30 @@ function invalidate() {
   pagesCache.clear();
   invalidationListeners.forEach(notify => notify());
 }
-onStaffAccessTokenChange(() => { accessGeneration++; invalidate(); });
-if (typeof window !== 'undefined') window.addEventListener(catalogInvalidationEvent, invalidate);
+function searchRevision(staffScope) {
+  return staffScope ? `${generation}:${accessGeneration}` : generation;
+}
+onStaffAccessTokenChange(() => {
+  accessGeneration++;
+  for (const cache of [pagesCache, suggestionsCache]) {
+    for (const [key, entry] of cache) if (entry.scope) cache.delete(key);
+  }
+  invalidationListeners.forEach(notify => notify('staff'));
+});
+let lastListingRevision;
+if (typeof window !== 'undefined') window.addEventListener(catalogInvalidationEvent, ({ detail }) => {
+  if (detail?.ready || detail?.recheck) {
+    // Joining the socket room is not a product update. A changed revision on
+    // reconnect, however, means we may have missed changes while offline.
+    const changed = detail.revision && lastListingRevision && detail.revision !== lastListingRevision;
+    if (detail.revision) lastListingRevision = detail.revision;
+    if (!changed) {
+      invalidationListeners.forEach(notify => notify('recheck'));
+      return;
+    }
+  }
+  invalidate();
+});
 
 function cached(cache, key, fresh = false) {
   const entry = cache.get(key);
@@ -77,16 +100,16 @@ let requestOrder = 0;
 // Share identical requests across the header and results page. Abort only when
 // the last consumer leaves, including React's immediate effect remount.
 function acquire(key, params, staffScope) {
-  const flightKey = `${generation}:${key}`;
+  const revision = searchRevision(staffScope);
+  const flightKey = `${revision}:${key}`;
   let entry = requests.get(flightKey);
   if (!entry) {
     const controller = new AbortController();
-    const revision = generation;
     const order = ++requestOrder;
     const cache = params.mode === 'results' ? pagesCache : suggestionsCache;
     entry = { controller, users: 0, cancel: null };
     entry.promise = catalogApi.search(params, { signal: controller.signal, staff: Boolean(staffScope) }).then(data => {
-      if (!controller.signal.aborted && generation === revision) remember(cache, key, data, staffScope, order);
+      if (!controller.signal.aborted && searchRevision(staffScope) === revision) remember(cache, key, data, staffScope, order);
       return data;
     }).finally(() => { if (requests.get(flightKey) === entry) requests.delete(flightKey); });
     requests.set(flightKey, entry);
@@ -139,7 +162,7 @@ function usePhrasePreview(enabled, query, attempt, preferred, language) {
   return phrases;
 }
 
-export default function useCatalogSearch({ q = '', mode = 'suggestions', department, preferDepartment, sort = 'relevance', cursor, page, ranges, facets = '', stock = false, min, max, immediate = false, enabled = true, literal = false }) {
+export default function useCatalogSearch({ q = '', mode = 'suggestions', department, preferDepartment, sort = 'relevance', cursor, page, ranges, facets = '', stock = false, min, max, enabled = true, literal = false }) {
   const { hasDecision } = useConsent();
   const { language } = useStorefront();
   const staffScope = useStaffCatalogScope();
@@ -153,14 +176,9 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     facets: facets || undefined, stock: stock ? 'yes' : undefined, min, max, literal: literal ? 'yes' : 'no',
   }), [effectiveQuery, mode, language, suggestions, department, preferDepartment, sort, cursor, page, ranges, facets, stock, min, max, literal]);
   const key = requestKey(params, staffScope);
-  // Let an opened query finish and keep its result when the field loses focus.
-  const [openedKey, setOpenedKey] = useState(null);
-  useEffect(() => {
-    if (!suggestions) return;
-    if (enabled) setOpenedKey(key);
-    else setOpenedKey(previous => previous === key ? previous : null);
-  }, [suggestions, enabled, key]);
-  const active = effectiveQuery.length >= 2 && (enabled || (suggestions && openedKey === key));
+  // A closed panel cancels its typing timer, but an already sent request can fill the cache.
+  const [pendingSuggestion, setPendingSuggestion] = useState(null);
+  const active = effectiveQuery.length >= 2 && (enabled || (suggestions && pendingSuggestion === key));
   const watchCatalog = active && !suggestions;
   const previewPhrases = usePhrasePreview((enabled || active) && suggestions && !staffScope && !department && !facets && !stock && min == null && max == null, effectiveQuery, attempt, preferDepartment || 'satovi', language);
   const visibilityRevision = suggestions && staffScope ? accessGeneration : 0;
@@ -187,13 +205,24 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
   useEffect(() => {
     if (!active) { setState({ data: null, loading: false, error: null }); return undefined; }
     const stored = cached(cache, assistKey, true) || cached(cache, key, true);
-    const revision = suggestions ? visibilityRevision : generation;
+    const revision = suggestions ? visibilityRevision : searchRevision(staffScope);
     const queryState = { key, revision };
     let cancelled = false;
     let request;
+    let refreshPending = false;
     let timer;
     const started = performance.now();
-    const live = () => !cancelled && (suggestions ? !staffScope || revision === accessGeneration : revision === generation);
+    const live = () => !cancelled && (suggestions ? !staffScope || revision === accessGeneration : revision === searchRevision(staffScope));
+
+    function refresh(reason) {
+      if (reason === 'staff' && !staffScope) return;
+      if (reason === 'recheck' && (request || cached(cache, key, true))) return;
+      if (request) refreshPending = true;
+      else setAttempt(value => value + 1);
+    }
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') refresh('recheck');
+    };
 
     function publish(data) {
       if (!live()) return;
@@ -208,6 +237,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
       const assisted = phase === 'assist';
       const current = acquire(assisted ? assistKey : key, { ...params, phase }, staffScope);
       request = current;
+      if (suggestions) setPendingSuggestion(key);
       try {
         publish(await current.promise);
       } catch (error) {
@@ -216,7 +246,12 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
           setState({ ...queryState, data: null, loading: false, error });
         }
       } finally {
-        if (request === current) { current.release(); request = undefined; }
+        if (request === current) {
+          current.release();
+          request = undefined;
+          if (suggestions) setPendingSuggestion(null);
+          if (refreshPending && !cancelled) setAttempt(value => value + 1);
+        }
       }
     }
 
@@ -224,24 +259,23 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     else {
       setState(previous => ({ ...queryState, data: !suggestions && previous.key === key && previous.revision === revision
         ? previous.data : null, loading: true, error: null }));
-      if (suggestions && !immediate) timer = window.setTimeout(() => fetchPhase('instant'), 60);
-      else void fetchPhase(suggestions ? 'instant' : undefined);
+      if (suggestions) timer = window.setTimeout(() => fetchPhase('instant'), SEARCH_INPUT_DELAY_MS);
+      else void fetchPhase();
     }
-    return () => { cancelled = true; window.clearTimeout(timer); request?.release(); request = undefined; };
-  }, [active, key, assistKey, cache, suggestions, params, immediate, staffScope, attempt, visibilityRevision]);
-  useEffect(() => {
-    if (!watchCatalog) return undefined;
-    const notify = () => setAttempt(value => value + 1);
-    invalidationListeners.add(notify);
-    const onFocus = () => {
-      if (document.visibilityState === 'visible' && !cached(cache, assistKey, true) && !cached(cache, key, true)) notify();
-    };
-    window.addEventListener('focus', onFocus);
+    if (!suggestions) {
+      invalidationListeners.add(refresh);
+      window.addEventListener('focus', onFocus);
+    }
     return () => {
-      invalidationListeners.delete(notify);
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (suggestions && request) setPendingSuggestion(null);
+      request?.release();
+      request = undefined;
+      invalidationListeners.delete(refresh);
       window.removeEventListener('focus', onFocus);
     };
-  }, [watchCatalog, cache, key, assistKey]);
+  }, [active, key, assistKey, cache, suggestions, params, staffScope, attempt, visibilityRevision, q]);
 
   useEffect(() => {
     if (!watchCatalog || (staffScope && !hasDecision)) return undefined;
@@ -249,7 +283,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
     return subscribePublicCatalogRealtime(event => onPublicChange(event));
   }, [watchCatalog, hasDecision, staffScope]);
 
-  const current = active && state.key === key && state.revision === (suggestions ? visibilityRevision : generation);
+  const current = active && state.key === key && state.revision === (suggestions ? visibilityRevision : searchRevision(staffScope));
   const stored = active && (cached(cache, assistKey) || cached(cache, key));
   const pageEntry = !suggestions && active ? cache.get(key) : null;
   useEffect(() => {

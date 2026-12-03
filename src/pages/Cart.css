@@ -735,6 +735,20 @@
 .cart .checkout-btn svg { flex: none; }
 .cart .cart__note { padding-top: 10px; padding-bottom: 4px; border: 0; font-size: 13px; line-height: 1.5; text-align: center; }
 .cart .promo-box { margin: 0; }
+.cart .cart__promo > summary {
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 5px 0;
+  color: #525861;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cart .cart__promo > summary::-webkit-details-marker { display: none; }
+.cart .cart__promo[open] > summary { margin-bottom: 8px; }
+.cart .cart__promo > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .cart :is(button, a, input):focus-visible { outline: 2px solid #737b87; outline-offset: 3px; }
 .cart .empty { background: #fafafa; border-color: #e5e7eb; }
 .cart .empty .muted { margin-bottom: 20px; }

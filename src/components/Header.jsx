@@ -24,7 +24,8 @@ export function StorefrontNotice() {
   const { t } = useStorefront();
   const { authReady, staffReady } = useAuth();
   const { hasDecision, loading } = useConsent();
-  const [dismissed, setDismissed] = useState(true);
+  const { pathname } = useLocation();
+  const [dismissed, setDismissed] = useState(null);
 
   useEffect(() => {
     try {
@@ -34,7 +35,8 @@ export function StorefrontNotice() {
     }
   }, []);
 
-  if (dismissed || loading || staffReady || (hasDecision && !authReady)) return null;
+  const pending = dismissed === null || loading || (hasDecision && !authReady);
+  if (dismissed || staffReady || (pending && pathname !== '/checkout')) return null;
 
   function dismiss() {
     setDismissed(true);
@@ -46,7 +48,7 @@ export function StorefrontNotice() {
   }
 
   return (
-    <div className="storefront-notice">
+    <div className="storefront-notice" data-pending={pending || undefined} inert={pending}>
       <p>
         {t('Sajt je u pripremi i još nije zvanično pušten u rad. Za porudžbine i pitanja pozovite')}{' '}
         <a href="tel:+381641262425">064 126 24 25</a>.

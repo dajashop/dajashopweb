@@ -60,6 +60,8 @@ function QtyInput({ value, id, dispatch }) {
 
   return (
     <input
+      id={`cart-quantity-${encodeURIComponent(id)}`}
+      name="quantity"
       className="cart__qty no-spin"
       type="number"
       min="1"
@@ -86,6 +88,7 @@ function PromoCodeSection({
   const { t: translateText } = useStorefront();
 
   const [code, setCode] = useState('');
+  const inputRef = useRef(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -108,7 +111,7 @@ function PromoCodeSection({
             <Ticket size={18} className="icon" style={{ color: '#4ade80' }} />
             <span className="applied-text">{translateText("Kod ")}<strong>{translateText(activeCode)}</strong>{translateText(" aktivan")}</span>
           </div>
-          <button type="button" onClick={onRemove} className="btn-remove-code">
+          <button type="button" onClick={() => onRemove()} className="btn-remove-code" aria-label={translateText("Ukloni promo kod")}>
             <X size={16} />
           </button>
         </div>
@@ -117,13 +120,21 @@ function PromoCodeSection({
   }
 
   return (
-    <div style={{ width: '100%' }}>
+    <details className="cart__promo" onToggle={event => {
+      if (event.currentTarget.open) inputRef.current?.focus({ preventScroll: true });
+    }}>
+      <summary>{translateText("Imaš promo kod?")}</summary>
       <form className="promo-box" onSubmit={handleSubmit}>
         <div className={`input-wrapper ${error ? 'border-red-500' : ''}`}>
           <Ticket size={18} className={`icon ${error ? 'text-red-500' : ''}`} />
           <input
             type="text"
+            ref={inputRef}
+            id="cart-promo-code"
+            name="promoCode"
             aria-label={translateText("Promo kod")}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'cart-promo-error' : undefined}
             placeholder={translateText("Kod")}
             value={code}
             onChange={(e) => setCode(e.target.value)}
@@ -139,7 +150,7 @@ function PromoCodeSection({
         </button>
       </form>
       {error && (
-        <p
+        <p id="cart-promo-error" role="alert"
           style={{
             color: '#ef4444',
             fontSize: '0.8rem',
@@ -164,7 +175,7 @@ function PromoCodeSection({
           {translateText(success)}
         </p>
       )}
-    </div>
+    </details>
   );
 }
 
@@ -449,15 +460,6 @@ export default function Cart() {
               </div>
             </div>
 
-            <PromoCodeSection
-              onApply={handleApplyPromo}
-              activeCode={appliedPromo?.code}
-              onRemove={removePromo}
-              error={error}
-              success={successMsg}
-              loading={loading} // NOVO: Prosleđujemo loading stanje
-            />
-
             <div className="summary-details">
               <div className="summary-row subtotal">
                 <span className="muted">{translateText("Međuzbir:")}</span>
@@ -492,6 +494,15 @@ export default function Cart() {
 
             <Link to="/checkout" className="btn btn-primary checkout-btn" aria-disabled={loading || restoring !== null} onClick={event => { if (loading || restoring !== null) event.preventDefault(); }}>{translateText("Nastavi na plaćanje ")}<ArrowRight size={18} aria-hidden />
             </Link>
+
+            <PromoCodeSection
+              onApply={handleApplyPromo}
+              activeCode={appliedPromo?.code}
+              onRemove={removePromo}
+              error={error}
+              success={successMsg}
+              loading={loading}
+            />
 
             <div className="cart__note">
               <ShieldCheck size={16} aria-hidden />{translateText(" Sigurna kupovina i garancija")}</div>

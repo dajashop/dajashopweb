@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import usePublicListing from '../hooks/usePublicListing';
 import { catalogPageRequest } from '../utils/catalogPageRequest.js';
+import { SEARCH_INPUT_DELAY_MS } from '../utils/searchContext.js';
 import useProduct from '../hooks/useProduct';
 import SEOHead from '../components/seo/SEOHead';
 import ClientOnly from '../components/ClientOnly.jsx';
@@ -31,7 +32,7 @@ export default function Engraving() {
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogPage, setCatalogPage] = useState(1);
   useEffect(() => {
-    const timer = setTimeout(() => { setCatalogQuery(query.trim()); setCatalogPage(1); }, 250);
+    const timer = setTimeout(() => { setCatalogQuery(query.trim()); setCatalogPage(1); }, SEARCH_INPUT_DELAY_MS);
     return () => clearTimeout(timer);
   }, [query]);
   const catalogRoute = catalogPageRequest('satovi', new URLSearchParams({ page: String(catalogPage), ...(catalogQuery ? { q: catalogQuery } : {}) }));
@@ -140,7 +141,7 @@ export default function Engraving() {
     {(error || productError?.message || catalogError?.message) && <div className="engrave-error" role="alert">{translateText(error || productError?.message || catalogError?.message)}<button aria-label={translateText("Zatvori poruku")} onClick={() => setError('')}>×</button></div>}
     <p className="engrave-note">{translateText('Nacrti gostiju dostupni su 24 sata. Nacrti na nalogu čuvaju se 30 dana od poslednje izmene. Gravure potvrđenih porudžbina ostaju sačuvane.')}</p>
     {translateText(!slug ? <>
-      <section className="engrave-card"><h2>{translateText("Izaberite sat za graviranje")}</h2><input aria-label={translateText("Pretražite satove")} placeholder={translateText("Pretražite model ili brend…")} value={query} onChange={(event) => setQuery(event.target.value)} />{catalogLoading && <p>{translateText("Učitavanje satova…")}</p>}<div className="engrave-products">{products.map(p => (
+      <section className="engrave-card"><h2>{translateText("Izaberite sat za graviranje")}</h2><input id="engraving-model-search" name="q" aria-label={translateText("Pretražite satove")} placeholder={translateText("Pretražite model ili brend…")} value={query} onChange={(event) => setQuery(event.target.value)} />{catalogLoading && <p>{translateText("Učitavanje satova…")}</p>}<div className="engrave-products">{products.map(p => (
           <Link key={p.id} to={`/graviranje?slug=${encodeURIComponent(p.slug)}`}>
             <ProgressiveImage src={p.thumbnailUrl || p.image || p.primaryImageUrl} alt={translateText(p.name)} loading="lazy" />
             <b>{translateText(p.name)}</b>

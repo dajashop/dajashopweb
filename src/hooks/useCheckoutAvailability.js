@@ -4,7 +4,7 @@ import { API_BASE_URL } from '../services/apiClient.js';
 export const CHECKOUT_UNAVAILABLE_MESSAGE =
   'Trenutno nije moguće potvrditi porudžbinu. Kontaktirajte nas ili pokušajte kasnije.';
 
-export function useCheckoutAvailability() {
+export function useCheckoutAvailability(enabled = true) {
   const [availability, setAvailability] = useState('checking');
   const [isChecking, setIsChecking] = useState(false);
   const mounted = useRef(false);
@@ -67,6 +67,7 @@ export function useCheckoutAvailability() {
   }, [markUnavailable]);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     mounted.current = true;
     let wakeTimer;
     const checkWhenVisible = () => {
@@ -96,7 +97,7 @@ export function useCheckoutAvailability() {
       request.current = null;
       previous?.controller.abort();
     };
-  }, [checkAvailability, markUnavailable]);
+  }, [enabled, checkAvailability, markUnavailable]);
 
   return {
     availability, isChecking, checkAvailability, markUnavailable,

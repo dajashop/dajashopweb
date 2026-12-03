@@ -119,30 +119,12 @@
 }
 @media(prefers-reduced-motion:no-preference){.flow-review,.flow-note{animation:flow-reveal .24s ease-out}@keyframes flow-reveal{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}}
 
-.app-checkout .header__search,.app-checkout .hamburger,.app-checkout .header nav{display:none}.app-checkout .header__grid{display:flex;justify-content:space-between}.app-checkout .header{--header-sticky-offset:72px}.flow-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:24px;padding:24px 16px 130px;font-size:13px}.flow-footer a{padding:10px}
+.flow-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:24px;padding:24px 16px 130px;font-size:13px}.flow-footer a{padding:10px}
 
 /* Contact fields follow the natural reading and autofill order on every screen. */
 .checkout-flow .checkout-fields.step-0 { grid-template-columns: minmax(0, 1fr); }
 .checkout-flow .checkout-fields.step-0 > .input-wrapper-col { grid-column: 1 / -1; }
-.checkout-footer { border-top: 1px solid var(--color-accent); background: var(--color-surface); padding: 36px 0 24px; color: var(--color-text); }
-.checkout-footer__grid { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 40px; }
-.checkout-footer h2 { font-size: 15px; margin: 0 0 12px; font-weight: 650; }
-.checkout-footer p,.checkout-footer a,.checkout-footer small { font-size: 13px; line-height: 1.8; }
-.checkout-footer p { color: var(--color-muted); margin: 12px 0; }
-.checkout-footer__grid a { display: block; padding: 3px 0; overflow-wrap: anywhere; }
-.checkout-footer__bottom { border-top: 1px solid var(--color-accent); margin-top: 28px; padding-top: 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
-.checkout-footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.checkout-footer nav a,.checkout-footer button { min-height: 44px; display: inline-flex; align-items: center; }
-.checkout-footer button { border: 0; padding: 0; background: none; font: inherit; font-size: 13px; color: inherit; }
-.checkout-footer a:hover,.checkout-footer button:hover { text-decoration: underline; }
-.checkout-footer :focus-visible { outline: 2px solid var(--color-text); outline-offset: 4px; }
-@media(max-width:700px) { .checkout-footer__grid { grid-template-columns: 1fr; gap: 24px; } .checkout-footer { padding-bottom: calc(110px + env(safe-area-inset-bottom)); } }
 
-/* The footer fills the bottom of short pages; longer pages scroll naturally. */
-.app-checkout { min-height: 100dvh; display: flex; flex-direction: column; }
-.app-checkout > main { flex: 1 0 auto; }
-.app-checkout > .checkout-footer { flex-shrink: 0; margin-top: auto; }
-.app-checkout > main.container,.app-checkout .checkout-footer > .container { width: min(1600px, 92%); }
 .checkout-flow { padding-bottom: 32px; }
 .flow-address-fields > .input-wrapper-col.full-width { grid-column: 1 / -1 !important; }
 .flow-address-suggestions-optin { min-height: 44px; color: var(--color-muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
@@ -196,9 +178,8 @@
   .flow-confirmation .flow-layout { padding-top: 72px; }
   .flow-received .flow-summary { position: static; }
 }
-@media(max-width:1023px) { .checkout-flow { padding-bottom:24px; } .app-checkout > main { padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)) !important; } }
+@media(max-width:1023px) { .checkout-flow { padding-bottom:24px; } }
 
-.app-checkout > main.container { width: min(1360px, 78.2%); }
 .flow-progress { --step-inset: 34px; height: 68px; }
 .flow-progress .flow-track { left: var(--step-inset); right: var(--step-inset); }
 .flow-progress button { position: absolute; translate: -50% 0; }
@@ -257,7 +238,7 @@ html:has(.flow-confirmation) { overflow-anchor: none; }
 .flow-receipt-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .flow-receipt-actions a { display: inline-flex; gap: 10px; align-items: center; justify-content: center; min-height: 48px; padding: 10px 18px; border: 1px solid var(--color-accent); border-radius: 12px; font-weight: 650; }
 .flow-receipt-actions a:hover { background: var(--color-surface); }
-@media(max-width:700px) { .app-checkout > main.container { width: 92%; } .flow-mobile-action { padding-inline: 4vw; } .flow-receipt-grid { grid-template-columns: 1fr; } }
+@media(max-width:700px) { .flow-mobile-action { padding-inline: 4vw; } .flow-receipt-grid { grid-template-columns: 1fr; } }
 
 .flow-review-group select {
   width: 100%;

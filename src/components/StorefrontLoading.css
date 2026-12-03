@@ -7,3 +7,15 @@
 .cart-loading-row i { width: 5rem; height: 5rem; }
 .cart-loading-row span { width: 35%; height: 1rem; }
 .cart-loading-row b { margin-inline-start: auto; width: 4rem; height: 1rem; }
+.checkout-cart-status { width: 100%; padding: 16px 0; }
+.checkout-cart-status :is(.cart-loading-row, .checkout-empty-cart) {
+  box-sizing: border-box;
+  min-height: 7.125rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  margin-block: 1.5rem;
+}
+.checkout-empty-cart { display: grid; align-content: center; justify-items: start; gap: .5rem; }
+.checkout-empty-cart p { margin: 0; }
+.checkout-empty-cart a { text-decoration: underline; text-underline-offset: 3px; }

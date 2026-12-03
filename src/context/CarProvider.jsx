@@ -105,7 +105,7 @@ export function CartProvider({ children }) {
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
   const previousUserId = useRef(null);
-  const { hasDecision } = useConsent();
+  const { hasDecision, loading: consentLoading } = useConsent();
   const loadedServerCart = useRef(false);
   const isServerUpdate = useRef(false);
   const cartChannel = useRef(null);
@@ -348,7 +348,7 @@ export function CartProvider({ children }) {
   };
 
   return (
-    <CartCtx.Provider value={{ items, cart: items, dispatch: customerDispatch, addWishlistItem, total, count, ready: readyOwner === userId || (mounted && !hasDecision && !userId), loadFailed: Boolean(userId && failedOwner === userId), retry }}>
+    <CartCtx.Provider value={{ items, cart: items, dispatch: customerDispatch, addWishlistItem, total, count, ready: readyOwner === userId || (mounted && !consentLoading && !hasDecision && !userId), loadFailed: Boolean(userId && failedOwner === userId), retry }}>
       {children}
     </CartCtx.Provider>
   );
