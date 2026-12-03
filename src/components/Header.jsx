@@ -110,7 +110,6 @@ export default function Header() {
               </Link>
 
               <StorefrontPreferences />
-              {!menuOpen && <LanguageOffer mobile />}
               <HeaderLoginButton />
 
               <button
@@ -130,6 +129,7 @@ export default function Header() {
                   </span>
                 )}
               </button>
+              {!menuOpen && <LanguageOffer mobile anchorRef={anchorRef} />}
             </div>
           </div>
 

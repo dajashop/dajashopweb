@@ -57,7 +57,7 @@ export default function StorefrontPreferences() {
       <img className="storefront-flag" src={`/flags/${current.flag}.svg`} alt="" width="24" height="16" />
       <ChevronDown className="storefront-preference__chevron" size={10} strokeWidth={2} aria-hidden="true" />
     </button>
-    {!open && <LanguageOffer />}
+    {!open && <LanguageOffer anchorRef={trigger} />}
     <HeaderDropdown open={open} anchorRef={trigger} panelRef={panel} id={id} label={t('Jezik i valuta')}>
       <div role="group" aria-labelledby={`${id}-language`} className="header-dropdown__group">
         <p id={`${id}-language`} className="header-dropdown__heading">{t('Jezik')}</p>

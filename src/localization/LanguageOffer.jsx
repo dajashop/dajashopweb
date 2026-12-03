@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStorefront } from './StorefrontContext.jsx';
 import { localizedPath } from './paths.js';
 
 const key = 'daja:visit-language:';
-export default function LanguageOffer({ mobile = false }) {
+export default function LanguageOffer({ anchorRef, mobile = false }) {
   const { t, language } = useStorefront();
   const [offer,setOffer] = useState(null);
+  const panelRef = useRef(null);
   useEffect(() => {
     const sync = () => {
       try { setOffer(sessionStorage.getItem(key + 'offer')); } catch { setOffer(null); }
@@ -18,8 +19,7 @@ export default function LanguageOffer({ mobile = false }) {
       window.removeEventListener('pageshow',sync);
     };
   }, []);
-  if (!['en','sr'].includes(offer) || offer === language) return null;
-  const close = accept => {
+  const close = useCallback(accept => {
     try {
       sessionStorage.setItem(key + (accept ? 'choice' : 'closed-' + offer), accept ? offer : '1');
       sessionStorage.removeItem(key + 'offer');
@@ -30,10 +30,31 @@ export default function LanguageOffer({ mobile = false }) {
       const { pathname,search,hash } = window.location;
       window.location.assign(localizedPath(pathname + search + hash, offer));
     }
-  };
-  return <aside className={'language-offer' + (mobile ? ' language-offer--mobile' : '')} aria-label={t('Jezik')}>
+  }, [offer]);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+
+    const onOutsideClick = event => {
+      if (!panel.contains(event.target) && panel.getClientRects().length) close(false);
+    };
+    const onKeyDown = event => {
+      if (event.key !== 'Escape' || !panel.getClientRects().length) return;
+      if (panel.contains(document.activeElement)) anchorRef.current?.focus();
+      close(false);
+    };
+    document.addEventListener('click', onOutsideClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', onOutsideClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [anchorRef, close, language]);
+
+  if (!['en','sr'].includes(offer) || offer === language) return null;
+  return <aside ref={panelRef} className={'language-offer' + (mobile ? ' language-offer--mobile' : '')} aria-label={t('Jezik')}>
     <span>{t(offer === 'en' ? 'Ovaj link je na engleskom.' : 'Ovaj link je na srpskom.')}</span>
     <button type="button" onClick={() => close(true)}>{t(offer === 'en' ? 'Prikaži na engleskom' : 'Prikaži na srpskom')}</button>
-    <button type="button" className="language-offer__close" aria-label={t('Zatvori')} onClick={() => close(false)}>×</button>
   </aside>;
 }
