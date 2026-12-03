@@ -26,6 +26,7 @@ import { configuredFilterParams, configuredFilterChips, filterLeaves, selectionK
 import { diameterValue, isDiameterSpec } from '../utils/catalogFilters.js';
 import { formatProductSpecLabel } from '../utils/catalogPresentation.js';
 import { useAuth } from '../hooks/useAuth.js';
+import { useConsent } from '../context/ConsentContext.jsx';
 import { isAdminEmail } from '../services/dajaPlatform.js';
 
 import { readSessionValue, writeSessionValue } from '../services/consentStorage.js';
@@ -91,7 +92,9 @@ function brandDescription(name) {
 export default function Catalog({ department = 'satovi', seo }) {
   const { t: translateText, money } = useStorefront();
 
-  const { user, staffReady } = useAuth();
+  const { user, authReady, staffReady, staffPending } = useAuth();
+  const { loading: consentLoading, hasDecision } = useConsent();
+  const preparationReady = !consentLoading && (!hasDecision || (authReady && !staffPending));
   const includeHiddenForAdmin = Boolean(staffReady && isAdminEmail(user?.email));
   const baseSeo = seo || departmentSEO[department] || departmentSEO.satovi;
   const siteRoot = seoConfig.siteUrl.replace(/\/$/, '');
@@ -363,7 +366,7 @@ export default function Catalog({ department = 'satovi', seo }) {
   };
 
   return (
-    <CatalogPreparationContext.Provider value={prepareFilter}><CatalogParamsContext.Provider value={[configuredParams, setSp]}><motion.div
+    <CatalogPreparationContext.Provider value={preparationReady ? prepareFilter : null}><CatalogParamsContext.Provider value={[configuredParams, setSp]}><motion.div
       className="catalog-page"
       initial={false}
       animate={{ opacity: 1 }}
