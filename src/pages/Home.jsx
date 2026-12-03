@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './Home.css';
 import { Link } from 'react-router-dom';
 import HeroBgSlider from '../components/HeroBgSlider.jsx';
-import HomeHeroEditor from '../components/HomeHeroEditor.jsx';
+const HomeHeroEditor = React.lazy(() => import('../components/HomeHeroEditor.jsx'));
 import BrandStrip from '../components/BrandStrip.jsx';
 import TrustBar from '../components/TrustBar.jsx';
 import WatchFinder from '../components/WatchFinder.jsx';
@@ -470,9 +470,9 @@ export default function Home() {
         <section className="hero">
           <HeroBgSlider key={hero.version} slides={hero.slides} interval={hero.intervalMs} />
         </section>
-        {isAdmin && <HomeHeroEditor onSaved={settings => setHero({
+        {isAdmin && <React.Suspense fallback={null}><HomeHeroEditor onSaved={settings => setHero({
           ...settings, slides: settings.slides.filter(slide => slide.active),
-        })} />}
+        })} /></React.Suspense>}
       </div>
 
       {/* TRUST BAR */}

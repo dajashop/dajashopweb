@@ -10,6 +10,6 @@ export default function MagazineVisual({brand='CASIO',product,photo,priority=fal
   const src=photo?.src||product?.images?.[0]?.url||product?.mainImageUrl||covers[brand]||covers.CASIO;
   const alt=photo?t(photo.alt):product?`${product.brand || brand} ${product.name}`:t('Ilustracija iz sveta satova');
   const productPhoto=photo?Boolean(photo.product):Boolean(product)||['ORIENT','Q&Q'].includes(brand);
-  const srcSet=photo?.small?[`${photo.small} ${photo.smallWidth||640}w`,...(photo.medium?[`${photo.medium} 960w`]:[]),`${photo.src} ${photo.width||1600}w`].join(', '):undefined;
+  const srcSet=photo?.small?[`${photo.small} ${photo.smallWidth||640}w`,...(photo.medium?[`${photo.medium} 960w`]:[]),...(photo.large?[`${photo.large} 1280w`]:[]),`${photo.src} ${photo.width||1600}w`].join(', '):undefined;
   return <figure className={`magazine-visual ${productPhoto?'magazine-visual--product':'magazine-visual--scene'}${photo?.panorama?' magazine-visual--panorama':''}`} style={photo?.panorama?{'--magazine-photo-ratio':photo.panorama}:undefined}><div className="magazine-visual__frame"><img src={src} srcSet={srcSet} sizes={srcSet?sizes:undefined} alt={alt} style={photo?.position?{objectPosition:photo.position}:undefined} loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding="async" width={photo?.width||1600} height="1000"/></div>{caption&&<figcaption><span>{photo?t(photo.caption):product?alt:t('Ilustrativna fotografija; nije prikaz najavljenog modela.')}</span><MagazineCredit photo={photo}/></figcaption>}</figure>;
 }

@@ -206,7 +206,7 @@ export default function CookieConsentModal({
       >
         <header className="cookie-consent__header">
           <div className="cookie-consent__brand">
-            <img className="cookie-consent__brand-logo" src="/images/dajashop-cookie-logo-compact.png" alt={translateText("DajaShop")} />
+            <img className="cookie-consent__brand-logo" src="/images/dajashop-cookie-logo-188.webp" width="188" height="108" alt={translateText("DajaShop")} />
           </div>
           {forceSettings && (
             <button type="button" className="cookie-consent__close" onClick={onCloseSettings} disabled={saving} aria-label={translateText("Zatvori podešavanja")}>
