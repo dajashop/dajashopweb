@@ -4,7 +4,11 @@ import { fetchProductBySlug, cachedProductBySlug, productResourceKey } from "../
 import { catalogAffected, catalogFallback, catalogInvalidationEvent, currentCatalogPrice, rememberResource, restoreCatalogResource, staleCatalog } from '../services/catalogResourceCache.js';
 import { usePageData } from '../ssr/PageData.jsx';
 import { useAuth, useStaffCatalogScope } from './useAuth.js';
-import { isAdminEmail } from '../services/dajaPlatform.js';
+import { isAdminEmail, subscribePublicCatalogRealtime } from '../services/dajaPlatform.js';
+
+function publicPreview(product) {
+  return product?._catalogCache ? { ...product, _catalogStale: true } : null;
+}
 
 export default function useProduct(slug, variant) {
   const { user } = useAuth();
@@ -13,7 +17,8 @@ export default function useProduct(slug, variant) {
   const page = usePageData();
   const resourceKey = productResourceKey(slug, staffScope, variant);
   const initialProduct = page?.hydrating && page?.data?.product?.slug === slug && (!variant || page.data.product.variantId === variant) ? page.data.product
-    : cachedProductBySlug(slug, staffScope, variant) || (staffScope ? cachedProductBySlug(slug, undefined, variant) : null);
+    : staffScope ? cachedProductBySlug(slug, staffScope, variant) || cachedProductBySlug(slug, undefined, variant)
+      : publicPreview(cachedProductBySlug(slug, undefined, variant));
   const [result, setResult] = useState({
     slug, resourceKey, product: initialProduct, loading: Boolean(slug) && !initialProduct, error: null,
   });
@@ -32,12 +37,15 @@ export default function useProduct(slug, variant) {
     let controller;
     let sequence = 0;
     let timer;
-    let known = initialProduct || promotedProduct || cachedProductBySlug(slug, staffScope, variant);
+    let loading = false;
+    let known = initialProduct || promotedProduct;
+    let lastShown = known;
     if (page?.hydrating && initialProduct && !staffScope) rememberResource(resourceKey, initialProduct);
     setResult({ slug, resourceKey, product: known, loading: !known, error: null });
 
     const show = (data, error = null) => {
       known = data;
+      lastShown = data;
       clearTimeout(timer);
       setResult({ slug, resourceKey, product: data, loading: false, error });
       if (staleCatalog(data)) {
@@ -59,10 +67,11 @@ export default function useProduct(slug, variant) {
       controller = new AbortController();
       const { signal } = controller;
       const requestSequence = ++sequence;
+      loading = true;
       const active = () => mounted && !signal.aborted && requestSequence === sequence;
       try {
         if (restore && !variant && !staffScope && !known) {
-          known = await restoreCatalogResource(resourceKey);
+          known = publicPreview(await restoreCatalogResource(resourceKey));
           if (!active()) return;
           if (known) show(known);
         }
@@ -75,6 +84,8 @@ export default function useProduct(slug, variant) {
         if (fallback) show(fallback);
         else if (staffScope && known && failure.status !== 404) show(known);
         else show(null, failure);
+      } finally {
+        if (requestSequence === sequence) loading = false;
       }
     };
     if (!staffScope && !(page?.hydrating && page?.data?.product === initialProduct)) void load(true, true);
@@ -83,7 +94,11 @@ export default function useProduct(slug, variant) {
     else void load(false, true);
 
     const refresh = event => {
-      if (!catalogAffected(resourceKey, known, event.detail)) return;
+      if (event.detail?.recheck) {
+        if (!loading) void load(true);
+        return;
+      }
+      if (!catalogAffected(resourceKey, known || lastShown, event.detail)) return;
       // A known change supersedes the older offline copy, including a deletion.
       const hadStale = staleCatalog(known);
       const currentId = known?.id;
@@ -93,6 +108,10 @@ export default function useProduct(slug, variant) {
       const deletedCurrent = deleted && (event.detail.slug === slug || (currentId && [event.detail.id, event.detail.productId].includes(currentId)));
       if (hadStale || deletedCurrent) {
         setResult({ slug, resourceKey, product: null, loading: true, error: null });
+      } else if (!staffScope && (event.detail?.productKeys?.length || event.detail?.productId || event.detail?.slug)) {
+        setResult(previous => previous.resourceKey === resourceKey && previous.product
+          ? { ...previous, product: publicPreview(previous.product), loading: !previous.product._catalogCache }
+          : previous);
       }
       void load(true);
     };
@@ -102,13 +121,20 @@ export default function useProduct(slug, variant) {
     window.addEventListener(catalogInvalidationEvent, refresh);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onFocus);
+    const onRestore = event => { if (event.persisted) onFocus(); };
+    window.addEventListener('pageshow', onRestore);
+    document.addEventListener('visibilitychange', onFocus);
+    const unsubscribe = !staffScope ? subscribePublicCatalogRealtime(() => {}) : null;
     return () => {
       mounted = false;
+      unsubscribe?.();
       controller?.abort();
       clearTimeout(timer);
       window.removeEventListener(catalogInvalidationEvent, refresh);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onFocus);
+      window.removeEventListener('pageshow', onRestore);
+      document.removeEventListener('visibilitychange', onFocus);
     };
   }, [slug, variant, resourceKey, staffScope, includeHiddenForAdmin]);
 

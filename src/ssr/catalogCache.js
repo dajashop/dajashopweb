@@ -1,7 +1,7 @@
 import { catalogLandings } from '../data/catalogLandings.js';
 import { stripLanguagePrefix } from '../localization/paths.js';
 
-const flights = new Map();
+let activeRevalidations = 0;
 const metaHeader = 'X-Daja-Catalog-Cache';
 export const isMarketingParameter = name => name.startsWith('utm_') || name === 'gclid' || name === 'fbclid';
 const publicRoot = '/public/catalog/';
@@ -71,43 +71,38 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
   const previous = retained ? metadata(retained) : null;
   // Always validate the durable origin representation before serving cached bytes.
 
-  // Keep bytes in the shared promise so each visitor receives a new stream.
-  const flightKey = `${key.url}:${force ? 'refresh' : 'normal'}`;
-  let flight = flights.get(flightKey);
-  if (!flight && flights.size >= 64) return fetchOrigin(normalized);
-  if (!flight) {
+  // Every visitor validates after arrival. Joining an earlier origin request can
+  // serve its old price after a write has already committed on another replica.
+  if (activeRevalidations >= 64) return fetchOrigin(normalized);
+  async function validate() {
     const cachedForRevalidation = retained?.clone();
-    flight = (async () => {
-      const response = await fetchOrigin(normalized, previous?.etag);
-      const refreshed = response.status === 304 && retained ? metadata(response) : null;
-      if (response.status === 304 && !refreshed) throw new Error('Catalog validation was incomplete');
-      const source = refreshed ? cachedForRevalidation : response;
-      const headers = new Headers(source.headers);
-      headers.delete('Content-Encoding');
-      headers.delete('Content-Length');
-      let body;
-      if (refreshed) {
-        const payload = await cachedForRevalidation.json();
-        if (payload?.data?._catalogCache) payload.data._catalogCache = refreshed;
-        body = new TextEncoder().encode(JSON.stringify(payload));
-        headers.set(metaHeader, JSON.stringify(refreshed));
-        headers.set('Server-Timing', response.headers.get('Server-Timing') || 'catalog_cache;desc="confirmed"');
-      } else {
-        body = await source.arrayBuffer();
-      }
-      const data = refreshed || metadata(response);
-      if (!force && flights.has(key.url + ':refresh')) return { body: body.byteLength ? body : null, status: source.status, headers, refreshed };
-      if (source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
-        const stored = new Headers(headers);
-        stored.delete('Server-Timing');
-        stored.set('Cache-Control', `public,max-age=${Math.ceil((data.staleUntil - Date.now()) / 1000)}`);
-        ctx.waitUntil(cache.put(key, new Response(body, { headers: stored })).catch(() => {}));
-      } else if (source.status === 200 || source.status === 404 || source.status === 410 || (source.status >= 300 && source.status < 400)) {
-        await cache.delete(key).catch(() => {});
-      }
-      return { body: body.byteLength ? body : null, status: source.status, headers, refreshed };
-    })().finally(() => flights.delete(flightKey));
-    flights.set(flightKey, flight);
+    const response = await fetchOrigin(normalized, previous?.etag);
+    const refreshed = response.status === 304 && retained ? metadata(response) : null;
+    if (response.status === 304 && !refreshed) throw new Error('Catalog validation was incomplete');
+    const source = refreshed ? cachedForRevalidation : response;
+    const headers = new Headers(source.headers);
+    headers.delete('Content-Encoding');
+    headers.delete('Content-Length');
+    let body;
+    if (refreshed) {
+      const payload = await cachedForRevalidation.json();
+      if (payload?.data?._catalogCache) payload.data._catalogCache = refreshed;
+      body = new TextEncoder().encode(JSON.stringify(payload));
+      headers.set(metaHeader, JSON.stringify(refreshed));
+      headers.set('Server-Timing', response.headers.get('Server-Timing') || 'catalog_cache;desc="confirmed"');
+    } else {
+      body = await source.arrayBuffer();
+    }
+    const data = refreshed || metadata(response);
+    if (source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
+      const stored = new Headers(headers);
+      stored.delete('Server-Timing');
+      stored.set('Cache-Control', `public,max-age=${Math.ceil((data.staleUntil - Date.now()) / 1000)}`);
+      ctx.waitUntil(cache.put(key, new Response(body, { headers: stored })).catch(() => {}));
+    } else if (source.status === 200 || source.status === 404 || source.status === 410 || (source.status >= 300 && source.status < 400)) {
+      await cache.delete(key).catch(() => {});
+    }
+    return { body: body.byteLength ? body : null, status: source.status, headers, refreshed };
   }
 
   const allowsStale = /\/(?:home|products\/[^/]+)$/.test(normalized) || normalized.startsWith(publicRoot + 'page?');
@@ -129,10 +124,13 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
     return withTiming(Response.json(body, { headers }), state);
   }
   let result;
+  activeRevalidations++;
   try {
-    result = await flight;
+    result = await validate();
   } catch (error) {
     if (!allowsStale || !(previous?.staleUntil > Date.now())) throw error;
+  } finally {
+    activeRevalidations--;
   }
   if ((!result || result.status >= 500) && allowsStale && previous?.staleUntil > Date.now()) {
     return readStale(previous.staleUntil, 'stale');

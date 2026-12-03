@@ -129,6 +129,10 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     if (!includeHiddenForAdmin && !initial) void load(true, true);
     else if (!cachedResource(cacheKey, true)) void load(false, true);
     const refresh = event => {
+      if (event.detail?.recheck) {
+        if (!includeHiddenForAdmin && !catalogRequestPending(cacheKey)) void load(true);
+        return;
+      }
       if (!catalogAffected(cacheKey, known, event.detail)) return;
       const keepCards = route.startsWith('page?') && (event.detail?.scope === 'listings' ||
         event.detail?.scope === 'staff-listings' || event.detail?.productId || event.detail?.id || event.detail?.slug);
@@ -150,7 +154,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
         const { productId, slug } = event.data || {};
         handleCatalogInvalidation({ scope: 'staff-listings', productId, slug }, false);
       }
-    }) : hasDecision ? subscribePublicCatalogRealtime(() => {}) : null;
+    }) : !includeHiddenForAdmin ? subscribePublicCatalogRealtime(() => {}) : null;
     return () => {
       controller.abort();
       requestController?.abort();

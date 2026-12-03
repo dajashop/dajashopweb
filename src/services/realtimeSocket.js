@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client';
 import { resumeAuthSession, BROWSER_SESSIONS_ENABLED } from './apiClient.js';
 
-export function createRealtimeSocket(url, readAuth) {
+export function createRealtimeSocket(url, readAuth, publicOnly = false) {
   const cookieAuth = value => BROWSER_SESSIONS_ENABLED && !value.publicCatalog
     ? { sessionKind: value.token?.includes('cookie-staff-session') ? 'staff' : 'customer' }
     : value;
@@ -11,7 +11,8 @@ export function createRealtimeSocket(url, readAuth) {
     // HTTP request to reach the instance which owns its Engine.IO session.
     transports: ['websocket', 'polling'],
     tryAllTransports: true,
-    withCredentials: true,
+    withCredentials: !publicOnly,
+    ...(publicOnly && { forceNew: true, query: { catalog: 'public' } }),
     auth: (callback) => {
       const initial = readAuth();
       if (initial.publicCatalog === true) {

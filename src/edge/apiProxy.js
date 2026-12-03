@@ -30,7 +30,11 @@ export async function proxyApi(request, env, browser = false) {
   headers.set('X-Daja-Client', browser ? 'browser' : 'native');
   const clientIp = request.headers.get('CF-Connecting-IP');
   if (clientIp) headers.set('X-Daja-Client-IP', clientIp);
-  if (browser) {
+  const publicCatalog = /^\/socket\.io\/?$/.test(url.pathname) && url.searchParams.get('catalog') === 'public';
+  if (publicCatalog) {
+    headers.delete('Cookie');
+    headers.delete('Authorization');
+  } else if (browser) {
     headers.delete('Authorization');
     const cookies = (headers.get('Cookie') || '').split(';').map(part => part.trim())
       .filter(part => /^__Host-daja_(?:customer|refresh|staff|csrf|oauth|passkey|phone)=/.test(part));
@@ -64,7 +68,7 @@ export async function proxyApi(request, env, browser = false) {
     result.headers.set('X-Daja-Gateway', 'v1');
     result.headers.set('X-Request-Id', requestId);
     result.headers.delete('X-Daja-Edge-Key');
-    if (!browser) result.headers.delete('Set-Cookie');
+    if (!browser || publicCatalog) result.headers.delete('Set-Cookie');
     return result;
   } catch {
     return failure(503, 'UPSTREAM_UNAVAILABLE', 'Service temporarily unavailable', requestId);

@@ -129,7 +129,8 @@ export function catalogAffected(key, value, detail = {}) {
     const keys = detail.productKeys;
     if (key.startsWith('product:') || key.startsWith('variants:')) {
       const current = value?.variantGroup?.items || value?.items || [];
-      return !keys?.length || !value || keys.includes(value.catalogChangeKey) || current.some(item => keys.includes(item.catalogChangeKey));
+      return !keys?.length || !value || (key.startsWith('product:') && !value.catalogChangeKey) ||
+        keys.includes(value.catalogChangeKey) || current.some(item => keys.includes(item.catalogChangeKey));
     }
     return false;
   }
@@ -189,6 +190,9 @@ function invalidate(matches, disk = false, changedProduct, keepPages = false) {
 }
 export function invalidateCatalogResource(key) {
   invalidate(candidate => key === candidate, true);
+}
+export function recheckOpenCatalog() {
+  window.dispatchEvent(new CustomEvent(updates, { detail: { scope: 'listings', recheck: true } }));
 }
 export function handleCatalogInvalidation(detail = {}, broadcast = true) {
   // Staff/public sockets and another tab may all deliver the same database change.

@@ -1,5 +1,5 @@
 import { visibleAdminRefresh } from './visibleAdminRefresh.js';
-import { handleCatalogInvalidation } from './catalogResourceCache.js';
+import { handleCatalogInvalidation, recheckOpenCatalog } from './catalogResourceCache.js';
 import { requestPhoneCode, confirmPhoneCode } from './phoneVerification.js';
 import {
   API_BASE_URL,
@@ -22,6 +22,7 @@ import { cachedFilterConfiguration, filterConfigurationGeneration, rememberFilte
 
 let publicCatalogSocket = null;
 let publicCatalogCloseTimer;
+let publicCatalogRecoveryTimer;
 const publicCatalogListeners = new Set();
 let staffCatalogSocket = null;
 let staffCatalogGeneration = 0;
@@ -2082,13 +2083,35 @@ export function subscribePublicCatalogRealtime(onEvent, onError) {
   window.clearTimeout(publicCatalogCloseTimer);
   publicCatalogListeners.add(onEvent);
   if (!publicCatalogSocket) {
-    publicCatalogSocket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ publicCatalog: true }));
-    let connectedBefore = false;
-    publicCatalogSocket.on('connect', () => {
-      if (connectedBefore) handleCatalogInvalidation({}, false);
-      connectedBefore = true;
+    const socket = createRealtimeSocket(realtimeNamespaceUrl(), () => ({ publicCatalog: true }), true);
+    publicCatalogSocket = socket;
+    const recover = () => {
+      if (publicCatalogRecoveryTimer || socket !== publicCatalogSocket) return;
+      publicCatalogRecoveryTimer = window.setTimeout(() => {
+        publicCatalogRecoveryTimer = undefined;
+        if (document.visibilityState === 'visible' && navigator.onLine !== false && publicCatalogListeners.size) {
+          recheckOpenCatalog();
+          if (!socket.connected && !socket.active) socket.connect();
+        }
+        recover();
+      }, 5000 + Math.random() * 1000);
+    };
+    const setLive = live => {
+      if (!live) return recover();
+      window.clearTimeout(publicCatalogRecoveryTimer);
+      publicCatalogRecoveryTimer = undefined;
+    };
+    // Room membership is confirmed by the server, after the initial HTTP snapshot.
+    recover();
+    socket.on('disconnect', recover);
+    socket.on('catalog.ready', ({ live }) => {
+      setLive(live);
+      handleCatalogInvalidation({ scope: 'listings' }, false);
     });
-    publicCatalogSocket.on('catalog.listings.updated', applyListingBatch);
+    socket.on('catalog.listings.updated', event => {
+      if (typeof event.data?.live === 'boolean') setLive(event.data.live);
+      applyListingBatch(event);
+    });
     publicCatalogSocket.on('product.updated', (event) => {
       const { slug, productId, deleted } = event.data || {};
       const catalogCacheInvalidated = Boolean(slug || productId);
@@ -2110,7 +2133,11 @@ export function subscribePublicCatalogRealtime(onEvent, onError) {
     if (publicCatalogListeners.size === 0 && publicCatalogSocket) {
       publicCatalogCloseTimer = window.setTimeout(() => {
         if (!publicCatalogListeners.size && publicCatalogSocket) {
-          publicCatalogSocket.close(); publicCatalogSocket = null;
+          const closing = publicCatalogSocket;
+          publicCatalogSocket = null;
+          window.clearTimeout(publicCatalogRecoveryTimer);
+          publicCatalogRecoveryTimer = undefined;
+          closing.close();
         }
       }, 1500);
     }

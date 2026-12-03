@@ -243,7 +243,7 @@ export default function useCatalogSearch({ q = '', mode = 'suggestions', departm
   }, [watchCatalog, cache, key, assistKey]);
 
   useEffect(() => {
-    if (!watchCatalog || !hasDecision) return undefined;
+    if (!watchCatalog || (staffScope && !hasDecision)) return undefined;
     if (staffScope) return subscribeStaffCatalogRealtime(onRealtimeChange);
     return subscribePublicCatalogRealtime(event => onPublicChange(event));
   }, [watchCatalog, hasDecision, staffScope]);
