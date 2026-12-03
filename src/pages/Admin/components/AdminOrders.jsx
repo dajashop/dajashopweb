@@ -83,9 +83,23 @@ const emailFeedback = {
   RenderingFailure: 'Greška pri pripremi poruke',
 };
 
+const deliverySeconds = new Intl.NumberFormat('sr-Latn-RS', { maximumFractionDigits: 3 });
+
+function emailDeliveryTiming(message) {
+  const at = message.sesDeliveredAt ?? (message.feedback === 'Delivery' ? message.feedbackAt : null);
+  const receivedMs = Date.parse(at);
+  const elapsedMs = receivedMs - Date.parse(message.queuedAt);
+  const elapsed = Number.isFinite(elapsedMs) && elapsedMs >= 0
+    ? `${deliverySeconds.format(elapsedMs / 1000)} s` : null;
+  // Older receipts can contain only the time our worker recorded the confirmation.
+  const confirmationOnly = !message.sesDeliveredAt ||
+    (message.feedback === 'Delivery' && receivedMs === Date.parse(message.feedbackAt));
+  return { at, receivedMs, duration: elapsed && (confirmationOnly ? `potvrda za ${elapsed}` : elapsed) };
+}
+
 function OrderEmailRow({ orderId, message }) {
   const [retryState, setRetryState] = useState(null);
-  const deliveryAt = message.sesDeliveredAt ?? (message.feedback === 'Delivery' ? message.feedbackAt : null);
+  const { at: deliveryAt, duration } = emailDeliveryTiming(message);
   const received = Boolean(deliveryAt || message.feedback === 'Delivery');
   const deliveryTime = formatOrderTime(deliveryAt);
   const waitingForSes = Boolean(message.sesTimeoutAt && message.status === 'pending' && !message.firebaseQueued);
@@ -113,7 +127,7 @@ function OrderEmailRow({ orderId, message }) {
         <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 break-words text-neutral-700">{message.recipient}</span>
           <span className={`rounded-md px-2 py-0.5 font-semibold ${received ? 'bg-emerald-50 text-emerald-800' : bad ? 'bg-red-50 text-red-800' : 'bg-neutral-100 text-neutral-700'}`}>
-            {label}
+            {label}{duration && <> · <span className="whitespace-nowrap" title="Od stavljanja mejla u red do zabeležene potvrde servera primaoca">{duration}</span></>}
           </span>
         </summary>
         <div className="mt-2 space-y-1 border-l border-neutral-200 pl-2 text-neutral-600">
@@ -150,10 +164,9 @@ function OrderEmailStatus({ order }) {
     messages.push({ recipient: order.customer.email, status: order.customerEmailDisabled ? 'suppressed' : null });
   }
   const shopReceived = shopMessages.some(message => message.sesDeliveredAt || message.feedback === 'Delivery');
-  const shopDeliveryTime = shopMessages
-    .map(message => message.sesDeliveredAt ?? (message.feedback === 'Delivery' ? message.feedbackAt : null))
-    .filter(Boolean)
-    .sort()[0];
+  const firstShopReceipt = shopMessages.map(emailDeliveryTiming)
+    .filter(receipt => Number.isFinite(receipt.receivedMs))
+    .sort((a, b) => a.receivedMs - b.receivedMs)[0];
 
   return (
     <div className="mt-3 border-t border-neutral-100 pt-2">
@@ -166,9 +179,10 @@ function OrderEmailStatus({ order }) {
                 <span>DajaShop</span>
                 <span className={`relative rounded-md px-2 py-0.5 font-semibold ${shopReceived ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
                   {shopReceived ? 'Dostavljeno' : 'Pogledaj statuse'}
-                  {shopDeliveryTime && (
+                  {firstShopReceipt?.duration && <> · <span className="whitespace-nowrap" title="Od stavljanja mejla u red do prve zabeležene potvrde za DajaShop">{firstShopReceipt.duration}</span></>}
+                  {firstShopReceipt && (
                     <span aria-hidden="true" className="pointer-events-none absolute bottom-full right-0 z-10 mb-1 hidden whitespace-nowrap rounded-md bg-neutral-900 px-2 py-1 font-normal text-white group-hover:block group-open:hidden">
-                      {formatOrderTime(shopDeliveryTime)}
+                      {formatOrderTime(firstShopReceipt.at)}
                     </span>
                   )}
                 </span>
