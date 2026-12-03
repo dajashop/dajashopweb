@@ -89,23 +89,20 @@ function emailDeliveryTiming(message) {
   const at = message.sesDeliveredAt ?? (message.feedback === 'Delivery' ? message.feedbackAt : null);
   const receivedMs = Date.parse(at);
   const elapsedMs = receivedMs - Date.parse(message.queuedAt);
-  const elapsed = Number.isFinite(elapsedMs) && elapsedMs >= 0
-    ? `${deliverySeconds.format(elapsedMs / 1000)} s` : null;
-  // Older receipts can contain only the time our worker recorded the confirmation.
-  const confirmationOnly = !message.sesDeliveredAt ||
-    (message.feedback === 'Delivery' && receivedMs === Date.parse(message.feedbackAt));
-  return { at, receivedMs, duration: elapsed && (confirmationOnly ? `potvrda za ${elapsed}` : elapsed) };
+  const label = Number.isFinite(elapsedMs) && elapsedMs >= 0
+    ? `Dostavljeno za ${deliverySeconds.format(elapsedMs / 1000)} s` : 'Dostavljeno';
+  return { at, receivedMs, label };
 }
 
 function OrderEmailRow({ orderId, message }) {
   const [retryState, setRetryState] = useState(null);
-  const { at: deliveryAt, duration } = emailDeliveryTiming(message);
+  const { at: deliveryAt, label: deliveredLabel } = emailDeliveryTiming(message);
   const received = Boolean(deliveryAt || message.feedback === 'Delivery');
   const deliveryTime = formatOrderTime(deliveryAt);
   const waitingForSes = Boolean(message.sesTimeoutAt && message.status === 'pending' && !message.firebaseQueued);
   const reason = emailFeedback[message.feedback] ?? (waitingForSes ? 'Čeka SES potvrdu ili sledeći pokušaj' :
     emailStatuses[message.status] ?? 'Nema zapisa o slanju');
-  const label = received ? 'Dostavljeno serveru primaoca' : message.icloudAcceptedAt && !emailFeedback[message.feedback]
+  const label = received ? deliveredLabel : message.icloudAcceptedAt && !emailFeedback[message.feedback]
     ? 'iCloud prihvatio' : reason;
   const bad = ['failed', 'expired', 'suppressed'].includes(message.status) || ['Bounce', 'Complaint', 'Reject'].includes(message.feedback);
   const transport = [message.sentViaSes && 'AWS SES', message.icloudAcceptedAt && 'Firebase / iCloud'].filter(Boolean).join(' i ');
@@ -127,7 +124,7 @@ function OrderEmailRow({ orderId, message }) {
         <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 break-words text-neutral-700">{message.recipient}</span>
           <span className={`rounded-md px-2 py-0.5 font-semibold ${received ? 'bg-emerald-50 text-emerald-800' : bad ? 'bg-red-50 text-red-800' : 'bg-neutral-100 text-neutral-700'}`}>
-            {label}{duration && <> · <span className="whitespace-nowrap" title="Od stavljanja mejla u red do zabeležene potvrde servera primaoca">{duration}</span></>}
+            {label}
           </span>
         </summary>
         <div className="mt-2 space-y-1 border-l border-neutral-200 pl-2 text-neutral-600">
@@ -178,8 +175,7 @@ function OrderEmailStatus({ order }) {
               <summary className="flex cursor-pointer list-none items-start justify-between gap-2 text-neutral-700 [&::-webkit-details-marker]:hidden">
                 <span>DajaShop</span>
                 <span className={`relative rounded-md px-2 py-0.5 font-semibold ${shopReceived ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
-                  {shopReceived ? 'Dostavljeno' : 'Pogledaj statuse'}
-                  {firstShopReceipt?.duration && <> · <span className="whitespace-nowrap" title="Od stavljanja mejla u red do prve zabeležene potvrde za DajaShop">{firstShopReceipt.duration}</span></>}
+                  {firstShopReceipt?.label ?? (shopReceived ? 'Dostavljeno' : 'Pogledaj statuse')}
                   {firstShopReceipt && (
                     <span aria-hidden="true" className="pointer-events-none absolute bottom-full right-0 z-10 mb-1 hidden whitespace-nowrap rounded-md bg-neutral-900 px-2 py-1 font-normal text-white group-hover:block group-open:hidden">
                       {formatOrderTime(firstShopReceipt.at)}
