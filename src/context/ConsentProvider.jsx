@@ -42,7 +42,7 @@ const OPTIONAL_SAVE_MESSAGE = 'Dodatne dozvole trenutno ne možemo da sačuvamo.
 export function ConsentProvider({ children }) {
   const { t: translateText } = useStorefront();
 
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const [policy, setPolicy] = useState(FALLBACK_POLICY);
   const [decision, setDecision] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -130,8 +130,7 @@ export function ConsentProvider({ children }) {
   }, [applyDecision]);
 
   useEffect(() => {
-    const onStorage = (event) => {
-      if (event.key !== 'dajashop_privacy_receipt' && event.key !== null) return;
+    const syncFromStorage = () => {
       saveRevision.current++;
       try {
         const next = readConsentRecord();
@@ -144,8 +143,18 @@ export function ConsentProvider({ children }) {
         // A malformed storage value simply shows the choice modal next time.
       }
     };
+    const onStorage = (event) => {
+      if (event.key === 'dajashop_privacy_receipt' || event.key === null) syncFromStorage();
+    };
+    const onPageShow = (event) => {
+      if (event.persisted) syncFromStorage();
+    };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
   }, [applyDecision]);
 
   useEffect(() => {
@@ -169,7 +178,7 @@ export function ConsentProvider({ children }) {
       return;
     }
     if (decision?.categories?.analytics) loadCloudflareWebAnalytics();
-  }, [decision?.categories?.analytics, isPolicyPage, pathname]);
+  }, [decision?.categories?.analytics, isPolicyPage, pathname, search, hash]);
 
   const save = useCallback(async (categories, action = 'granted') => {
     const revision = ++saveRevision.current;

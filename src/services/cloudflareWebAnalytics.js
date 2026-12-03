@@ -1,17 +1,32 @@
-import { isEmailLinkPath } from '../utils/emailLinkPrivacy.js';
-import { stripLanguagePrefix } from '../localization/paths.js';
+import { publicPageName } from '../routing/publicPages.js';
 import { isAnalyticsAllowed } from './consentStorage.js';
 
 const SCRIPT_ID = 'dajashop-cloudflare-web-analytics';
 const SCRIPT_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
+const measuredPages = new Set(['Home', 'Catalog', 'OtherCatalog', 'Collections', 'Product', 'About', 'FAQ', 'Usluge', 'ServiceDetail']);
+const publicAnchors = new Set(['', '#clanci', '#brendovi', '#kolekcije', '#sve-usluge', '#o-usluzi']);
 let loaded = false;
 
+function eligibleUrl(url) {
+  return measuredPages.has(publicPageName(url.pathname)) && publicAnchors.has(url.hash) &&
+    ![...url.searchParams.keys()].some(key => /token|code|state|email|phone|password|^q$|query|search/i.test(key));
+}
+
+// The beacon can report the original navigation and referrer even if React
+// has already moved to a different page when the visitor grants permission.
+function eligibleDocument() {
+  const landing = window.performance?.getEntriesByType?.('navigation')[0]?.name || window.location.href;
+  if (!eligibleUrl(new URL(landing))) return false;
+  if (!document.referrer) return true;
+  const referrer = new URL(document.referrer);
+  if (referrer.origin === window.location.origin) return eligibleUrl(referrer);
+  return referrer.pathname === '/' && !referrer.search && !referrer.hash;
+}
+
+const startedOnPublicPage = analyticsPageAllowed();
+
 export function analyticsPageAllowed() {
-  if (typeof window === 'undefined') return false;
-  const path = stripLanguagePrefix(window.location.pathname);
-  const sensitiveQuery = [...new URLSearchParams(window.location.search).keys()].some(key => /token|code|state|email|phone/i.test(key));
-  return !isEmailLinkPath(path) && !sensitiveQuery &&
-    !/^\/(admin|account|orders|checkout|cart|privacy|cookies|terms|withdrawal|logout|graviranje|contact|search)(\/|$)/.test(path);
+  return typeof window !== 'undefined' && eligibleUrl(new URL(window.location.href));
 }
 
 export function stopAnalyticsOnPrivatePage() {
@@ -34,7 +49,7 @@ function configuredToken() {
  */
 export function loadCloudflareWebAnalytics() {
   if (typeof document === 'undefined') return false;
-  if (!isAnalyticsAllowed() || !analyticsPageAllowed()) return false;
+  if (!isAnalyticsAllowed() || !startedOnPublicPage || !analyticsPageAllowed() || !eligibleDocument()) return false;
 
   const token = configuredToken();
   if (!token) {

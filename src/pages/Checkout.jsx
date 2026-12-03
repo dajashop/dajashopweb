@@ -14,7 +14,7 @@ import { ordersApi, customerApi } from '../services/dajaPlatform.js';
 import { beginCheckoutAttempt, checkoutCartHash, forgetCheckoutAttempt, readCheckoutAttempt } from '../services/checkoutAttempt.js';
 import { PASSWORD_RULE, FORM_RULES } from '../data/validationRules.js';
 import { commerceSeoConfig } from '../config/seo.js';
-import { LEGAL_POLICY_VERSION } from '../data/legalDocuments.js';
+import { PURCHASE_TERMS_VERSION } from '../data/legalDocuments.js';
 import CartProductImage from '../components/CartProductImage.jsx';
 import DeliveryForm from '../components/checkout/DeliveryForm';
 import EngravingSummary from '../components/engraving/EngravingSummary';
@@ -260,7 +260,7 @@ export default function Checkout() {
      }
      const payload = {
        customer: { ...form.formData, address, uid: user?.uid || 'guest' },
-       items, confirmCatalogPrice: true, termsVersion: LEGAL_POLICY_VERSION, subtotal: total, discountAmount: discount, subtotalAfterDiscount: total - discount,
+       items, confirmCatalogPrice: true, termsVersion: PURCHASE_TERMS_VERSION, subtotal: total, discountAmount: discount, subtotalAfterDiscount: total - discount,
        shippingCost: shipping, finalTotal: amount, promoCode: promo.appliedPromo?.code || null,
        shippingMethod: 'courier', paymentMethod: 'cod', note,
      };

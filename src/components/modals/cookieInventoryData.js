@@ -120,6 +120,12 @@ export const cookieInventory = {
           "purpose": "Pamti pristup upravljanju obaveštenjima koja ste tražili za artikle."
         },
         {
+          "name": "daja:visit-language:*",
+          "type": "sessionStorage",
+          "duration": "Tokom sesije kartice",
+          "purpose": "Pamti ponudu jezika sa linka i vaš izbor u ovoj kartici."
+        },
+        {
           "name": "daja_language_choice",
           "type": "Kolačić",
           "duration": "365 dana",
@@ -348,7 +354,7 @@ export const cookieInventory = {
       "id": "cloudflare-analytics",
       "title": "Cloudflare Web Analytics",
       "entries": [],
-      "note": "Ova analitika radi bez kolačića i bez sopstvenog zapisa u lokalnoj memoriji pregledača. Uz vašu dozvolu šalje podatke o učitavanju i korišćenju javnih stranica.",
+      "note": "Cloudflare Web Analytics prima putanju javne stranice, izvor posete kada je dostupan i podatke o brzini prikaza i odziva. Skripta ne čita i ne upisuje kolačiće ni lokalnu memoriju. Cloudflare navodi da po prijemu merenja odbacuje IP adresu posetioca.",
       "source": "https://developers.cloudflare.com/web-analytics/faq/"
     }
   ]

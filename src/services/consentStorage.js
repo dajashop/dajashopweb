@@ -66,7 +66,9 @@ export function isGoogleAllowed() {
 }
 
 export function isAnalyticsAllowed() {
-  return state.ready && state.analytics && validConsentRecord(readConsentRecord());
+  if (!state.ready || !state.analytics) return false;
+  const record = readConsentRecord();
+  return record?.categories?.analytics === true && validConsentRecord(record);
 }
 
 export function readStoredValue(key, category = 'necessary') {

@@ -134,7 +134,7 @@ export default function CookieConsentModal({
               id="analytics"
               title={translateText("Analitika")}
               count=""
-              description={translateText("Cloudflare Web Analytics meri korišćenje i performanse sajta. DAJA meri i vreme do prikaza predloga i artikala u pretrazi, bez teksta upita. Ovi podaci služe za unapređenje sajta.")}
+              description={translateText("Uz vašu dozvolu Cloudflare meri posete javnim stranicama i koliko se brzo prikazuju i reaguju. DAJA meri koliko čekate prvi predlog ili artikal u pretrazi. Merenje ne sadrži tekst pretrage. Kupovina radi i ako odbijete analitiku.")}
               expanded={expandedCategories.analytics}
               onToggle={() => toggleCategory('analytics')}
               control={<ConsentSwitch checked={analytics} onChange={() => setAnalytics(!analytics)} disabled={saving} label={translateText("Analitika")} />}
@@ -187,9 +187,10 @@ export default function CookieConsentModal({
       <div className="cookie-consent__panel" id="cookie-consent-panel" role="tabpanel" aria-labelledby="cookie-consent-tab">
         <div className="cookie-consent__panel-heading">
           <h2 id="cookie-consent-title">{translateText("Vaša privatnost")}</h2>
-          <p>{translateText("Neophodni kolačići omogućavaju prijavu, korpu i bezbedan rad sajta. Vi birate dodatno lokalno pamćenje, Google usluge i analitiku. Sve opcione svrhe su isključene dok ih ne dozvolite. Izbor možete kasnije promeniti u podnožju sajta.")}</p>
+          <p>{translateText("Neophodni kolačići omogućavaju prijavu, korpu i bezbednu kupovinu. Vi birate da li dozvoljavate lokalno pamćenje, Google usluge i analitiku poseta i brzine sajta koju koriste DAJA i Cloudflare. Izbor „Samo neophodni” isključuje sve tri opcije. Izbor možete promeniti u podnožju sajta.")}</p>
         </div>
         <p className="cookie-consent__subcopy">{translateText("Sve opcione kategorije možete uključiti, isključiti ili pregledati u Podešavanjima.")}</p>
+        <p className="cookie-consent__links">{translateText("Pročitajte ")}<a href={localizePath('/cookies')}>{translateText("politiku kolačića")}</a>{translateText(" i ")}<a href={localizePath('/privacy')}>{translateText("politiku privatnosti")}</a>.</p>
       </div>
     );
   };
@@ -229,12 +230,10 @@ export default function CookieConsentModal({
         <footer className="cookie-consent__footer">
           {panel === PANELS.details ? (
             <div className="cookie-consent__actions">
-              {error && (
-                <button type="button" className="cookie-consent__secondary" disabled={saving}
-                  onClick={() => run(() => onSave({ preferences: false, externalGoogle: false, analytics: false }))}>
-                  {translateText('Samo neophodni')}
-                </button>
-              )}
+              <button type="button" className="cookie-consent__secondary" disabled={saving}
+                onClick={() => run(() => onSave({ preferences: false, externalGoogle: false, analytics: false }))}>
+                {translateText('Samo neophodni')}
+              </button>
               <button
                 type="button"
                 className="cookie-consent__secondary"

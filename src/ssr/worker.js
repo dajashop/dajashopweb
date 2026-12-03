@@ -327,6 +327,13 @@ export default {
         head.prepend(`<script nonce="${nonce}" data-preferred="${preferred || ''}">${visitLanguageBoot}</script>${fallback}`, { html: true });
       } });
       response = rewriter.on('script', { element(element) {
+        // Pages may supply its own beacon in the template. Only the storefront
+        // consent loader is allowed to create one in the browser.
+        if (element.hasAttribute('data-cf-beacon') ||
+            /^(?:https?:)?\/\/static\.cloudflareinsights\.com\/beacon\.min\.js(?:[/?#]|$)/i.test(element.getAttribute('src') || '')) {
+          element.remove();
+          return;
+        }
         element.setAttribute('nonce', nonce);
       } }).transform(new Response(response.body, { status: response.status, headers }));
       headers = new Headers(response.headers);
