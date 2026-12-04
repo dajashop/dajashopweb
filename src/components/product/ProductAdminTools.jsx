@@ -139,7 +139,7 @@ export default function ProductAdminTools({ product, onUpdated, onDeleted }) {
       <dl className="product-identifiers product-admin-identifiers">
         <dt><span className="product-code-full">{t('Šifra artikla')}</span><span className="product-code-short">{t('Šifra')}</span></dt><dd>{variant?.sku || record.sku || '—'}</dd>
         {record.mpn && record.mpn !== (variant?.sku || record.sku) && <><dt>MPN</dt><dd>{record.mpn}</dd></>}
-        <dt>Naziv u kasi</dt><dd>{variant?.name || record.variantName || '—'}</dd>
+        {(variant?.posName || record.posName) && <><dt>Naziv u kasi</dt><dd>{variant?.posName || record.posName}</dd></>}
       </dl>
       <div className="product-admin-links">{suppliers.filter(([field]) => record[field]).map(([field, label]) => {
         const prefix = field.replace(/Url$/, '');

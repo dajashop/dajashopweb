@@ -32,7 +32,6 @@ import { generateSlug } from '../utils/generators.js';
 import { findSimilarProducts } from '../utils/productNameSimilarity.js';
 import CustomSelect from './CustomSelect.jsx';
 import { RichDescription } from '../../../components/RichDescription.jsx';
-import { descriptionText } from '../../../components/description.js';
 import { productSeoDescription } from '../../../utils/productSeoDescription.js';
 import { productSpecGroups } from '../../../utils/productSpecGroups.js';
 import ProductOperationsPanel from './ProductOperationsPanel.jsx';
@@ -139,8 +138,8 @@ function readerStationPreview(form, pendingPrice, barcode, defaultName) {
     modelNumber: form.mpn?.trim() || undefined,
     gender: form.gender?.trim() || undefined,
     departmentSlug: form.department || undefined,
-    sku: form.sku?.trim() || undefined,
-    variantName: form.variantName?.trim() || undefined,
+    sku: form.labelSku?.trim() || undefined,
+    variantName: form.posName?.trim() || undefined,
     barcode: barcode || undefined,
     imageUrl,
     visualSpecs,
@@ -149,7 +148,7 @@ function readerStationPreview(form, pendingPrice, barcode, defaultName) {
 }
 
 function applyReaderEdits(form, edits) {
-  const { visualSpecs, ...label } = edits;
+  const { visualSpecs, sku, variantName, ...label } = edits;
   const specs = { ...form.specs };
   for (const [slug, value] of Object.entries(visualSpecs || {})) {
     if (!readerVisualSpecs.has(slug)) continue;
@@ -158,7 +157,11 @@ function applyReaderEdits(form, edits) {
     }
     if (value) specs[slug] = value;
   }
-  return { ...form, ...label, specs };
+  return {
+    ...form, ...label, specs,
+    ...(sku !== undefined ? { labelSku: sku } : {}),
+    ...(variantName !== undefined ? { posName: variantName } : {}),
+  };
 }
 
 function catalogAttributeKey(value) {
@@ -290,7 +293,8 @@ export default function AdminProductModal({
 
   const [form, setForm] = useState({
     name: '',
-    variantName: '',
+    posName: '',
+    labelSku: '',
     brand: '',
     category: '',
     price: '',
@@ -619,7 +623,8 @@ export default function AdminProductModal({
                 ]
               : [],
         sku: product.variants?.[0]?.sku || product.sku || '',
-        variantName: product.variants?.[0]?.name ?? product.variantName ?? '',
+        posName: product.variants?.[0]?.posName ?? product.posName ?? '',
+        labelSku: product.variants?.[0]?.labelSku ?? product.labelSku ?? '',
         barcode: product.variants?.[0]?.barcode || product.barcode || '',
         mpn: product.variants?.[0]?.mpn || product.mpn || '',
         itemCondition: product.itemCondition || product.item_condition || 'new',
@@ -745,7 +750,8 @@ export default function AdminProductModal({
 
     const hasDraftContent = Boolean(
       form.name?.trim() ||
-        form.variantName?.trim() ||
+        form.posName?.trim() ||
+        form.labelSku?.trim() ||
         form.brand?.trim() ||
         form.category?.trim() ||
         form.price !== '' ||
@@ -1398,8 +1404,10 @@ export default function AdminProductModal({
             sku: form.sku?.trim() || null,
             barcode: gtinValidation.value || null,
             mpn: form.mpn?.trim() || null,
-            // The POS name is independent; blank explicitly clears it.
-            name: form.variantName?.trim() || null,
+            ...(form.posName !== (product?.variants?.[0]?.posName ?? product?.posName ?? '')
+              ? { posName: form.posName?.trim() || null } : {}),
+            ...(form.labelSku !== (product?.variants?.[0]?.labelSku ?? product?.labelSku ?? '')
+              ? { labelSku: form.labelSku?.trim() || null } : {}),
             // null explicitly clears the RFID relation in the variant PATCH.
             epc: pieces[0]?.epc || null,
             ...(!product || regularPriceEditedRef.current
@@ -2120,9 +2128,9 @@ export default function AdminProductModal({
                       Naziv u kasi (opciono)
                     </span>
                     <input
-                      value={form.variantName || ''}
-                      inputMode="numeric"
-                      onChange={(e) => handleChange('variantName', e.target.value)}
+                      value={form.posName || ''}
+                      maxLength={240}
+                      onChange={(e) => handleChange('posName', e.target.value)}
                       className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 text-neutral-900 outline-none focus:ring-2 focus:ring-neutral-200 focus:border-neutral-400 transition-all font-medium"
                       placeholder="Unesite poseban naziv za kasu"
                     />
@@ -2131,14 +2139,26 @@ export default function AdminProductModal({
                 <div className="order-3">
                   <label className="block">
                     <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1 block">
-                      Šifra proizvoda (opciono)
+                      Šifra za etiketu (opciono)
+                    </span>
+                    <input
+                      value={form.labelSku || ''}
+                      maxLength={120}
+                      onChange={(e) => handleChange('labelSku', e.target.value)}
+                      className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2 text-sm text-neutral-600 font-mono outline-none focus:ring-2 focus:ring-neutral-200"
+                      placeholder="npr. ECB-900DB-1BER"
+                    />
+                  </label>
+                </div>
+                <div className="order-3">
+                  <label className="block">
+                    <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1 block">
+                      Šifra proizvoda (SKU)
                     </span>
                     <input
                       value={form.sku || ''}
-                      inputMode="numeric"
                       onChange={(e) => handleChange('sku', e.target.value)}
                       className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2 text-sm text-neutral-600 font-mono outline-none focus:ring-2 focus:ring-neutral-200"
-                      placeholder="npr. ECB-900DB-1BER"
                     />
                   </label>
                 </div>
