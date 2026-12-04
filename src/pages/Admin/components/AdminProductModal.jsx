@@ -37,6 +37,7 @@ import { productSeoDescription } from '../../../utils/productSeoDescription.js';
 import { productSpecGroups } from '../../../utils/productSpecGroups.js';
 import ProductOperationsPanel from './ProductOperationsPanel.jsx';
 import WorkforceReviewNotes from './WorkforceReviewNotes.jsx';
+import SeoDuplicateCheck from './SeoDuplicateCheck.jsx';
 import useWorkTiming from '../../../hooks/useWorkTiming';
 import {
   visibleProductFeatures,
@@ -285,7 +286,6 @@ export default function AdminProductModal({
   useEffect(() => { if (taxonomy?.departments) setDepartments(taxonomy.departments); }, [taxonomy?.departments]);
   const [isSeoOpen, setIsSeoOpen] = useState(true);
   const [ogImageSize, setOgImageSize] = useState(null);
-  const [seoPeers, setSeoPeers] = useState([]);
   const isLegacyVariantPanelOpen = false;
 
   const [form, setForm] = useState({
@@ -540,21 +540,6 @@ export default function AdminProductModal({
       cancelled = true;
     };
   }, [form.seo?.ogImage, form.images]);
-
-  useEffect(() => {
-    let active = true;
-    void adminCatalogApi
-      .listProducts()
-      .then((items) => {
-        if (active) setSeoPeers(Array.isArray(items) ? items : []);
-      })
-      .catch(() => {
-        if (active) setSeoPeers([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     // Realtime catalog refreshes replace the product object while editing.
@@ -1971,28 +1956,10 @@ export default function AdminProductModal({
     : 'DajaShop';
   const titleLen = renderedSeoTitle.length;
   const descLen = effectiveSeoDescription.length;
-  const normalizedSeoTitle = renderedSeoTitle.trim().toLocaleLowerCase('sr-RS');
-  const normalizedSeoDescription = effectiveSeoDescription.trim().toLocaleLowerCase('sr-RS');
   const hasMissingImageAlt = (form.images || []).some((image) => {
     if (typeof image === 'string') return true;
     return !String(image?.altText || image?.alt_text || '').trim();
   });
-  // Normalize the catalog once, instead of scanning it on every keystroke.
-  const seoIndex = useMemo(() => {
-    const titles = new Set();
-    const descriptions = new Set();
-    for (const peer of seoPeers) {
-      if (!peer?.id || peer.id === product?.id) continue;
-      titles.add(`${peer.seo?.metaTitle || `${peer.brand || ''} ${peer.name || ''}`.trim()} | DajaShop`
-        .trim().toLocaleLowerCase('sr-RS'));
-      descriptions.add((peer.seo?.metaDescription || peer.description || '')
-        .trim().toLocaleLowerCase('sr-RS'));
-    }
-    return { titles, descriptions };
-  }, [seoPeers, product?.id]);
-  const hasDuplicateSeo =
-    (normalizedSeoTitle.length > 0 && seoIndex.titles.has(normalizedSeoTitle)) ||
-    (normalizedSeoDescription.length > 0 && seoIndex.descriptions.has(normalizedSeoDescription));
   const seoChecks = [
     {
       label: titleLen >= 30 && titleLen <= 60 ? 'Naslov je odgovarajuće dužine' : 'Naslov treba ciljati na 30–60 znakova',
@@ -2026,10 +1993,6 @@ export default function AdminProductModal({
     {
       label: gtinValidation.value || !form.barcode ? 'GTIN/EAN je validan' : 'GTIN/EAN nije validan',
       ok: Boolean(gtinValidation.value || !form.barcode),
-    },
-    {
-      label: hasDuplicateSeo ? 'Naslov ili opis se ponavlja na drugom artiklu' : 'Naslov i opis nisu duplikat u katalogu',
-      ok: !hasDuplicateSeo,
     },
   ];
 
@@ -2979,6 +2942,12 @@ export default function AdminProductModal({
                             {check.ok ? '✓' : '⚠'} {check.label}
                           </span>
                         ))}
+                        <SeoDuplicateCheck
+                          key={JSON.stringify([product?.id, effectiveSeoTitle, effectiveSeoDescription])}
+                          productId={product?.id}
+                          title={effectiveSeoTitle}
+                          description={effectiveSeoDescription}
+                        />
                       </div>
                     </div>
 

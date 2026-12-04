@@ -29,6 +29,7 @@ export default function useWorkforceProducts(userId, filters, onChange) {
     let capacity = PAGE;
     let nextOffset = null;
     let pending = false;
+    let refreshDue = false;
     let failed;
     const changed = new Set();
     const publish = (patch) => {
@@ -45,7 +46,12 @@ export default function useWorkforceProducts(userId, filters, onChange) {
     const batch = visibleAdminRefresh(() => run(loaded ? 'sync' : 'first'));
     async function run(kind) {
       if (disposed || document.hidden) return;
-      if (running) { pending = true; return; }
+      if (running) {
+        pending = true;
+        if (kind !== 'more') refreshDue = true;
+        return;
+      }
+      refreshDue = false;
       controller = new AbortController();
       const {signal} = controller;
       running = true;
@@ -123,7 +129,7 @@ export default function useWorkforceProducts(userId, filters, onChange) {
       } finally {
         if (signal.aborted) for (const id of dirty) changed.add(id);
         running = false;
-        if (pending && !failed && !disposed && !document.hidden) batch.schedule();
+        if (pending && !failed && !disposed && !document.hidden) batch.schedule(refreshDue ? 0 : undefined);
       }
     }
     const invalidate = (id, slug, delay = 15_000) => {
@@ -180,7 +186,7 @@ export default function useWorkforceProducts(userId, filters, onChange) {
       window.removeEventListener('daja:products-changed', localChange);
     };
   }, [userId]);
-  const changedProduct = useCallback((id) => active.current?.invalidate(id), []);
+  const changedProduct = useCallback((id) => active.current?.invalidate(id, undefined, 0), []);
   const loadMore = useCallback(() => active.current?.more(), []);
   const retry = useCallback(() => active.current?.retry(), []);
   const refresh = useCallback((refreshRates) => active.current?.refresh(refreshRates), []);

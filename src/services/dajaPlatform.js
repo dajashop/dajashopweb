@@ -746,6 +746,11 @@ function productWritePayload(product) {
 }
 
 export const adminCatalogApi = {
+  checkSeoDuplicate({ productId, title, description }, signal) {
+    return apiRequest('/admin/catalog/seo-duplicate', {
+      staff: true, method: 'POST', body: { productId, title, description }, signal,
+    });
+  },
   async listProductPage({ after, limit = 30, search, fields, signal, incremental = false } = {}) {
     const position = incremental && after?.includes(',') ? after : undefined;
     const data = await apiRequest('/admin/catalog/batches', {
