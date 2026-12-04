@@ -185,7 +185,7 @@ export default function Cart() {
   const [previewItem, setPreviewItem] = useState(null);
   const reduceMotion = useReducedMotion();
   const { items, total, dispatch, ready, loadFailed, retry: retryCart } = useCart();
-  useCartPrices(items, dispatch, ready);
+  const unavailableItems = useCartPrices(items, dispatch, ready);
   const { showUndo } = useUndo();
   const { user, authReady } = useAuth();
   const saved = useSavedCartItems(user);
@@ -360,7 +360,7 @@ export default function Cart() {
                     </div>
 
                     <div className="cart__purchase">
-                      <div className="cart__price">{money(it.price * it.qty)}</div>
+                      <div className="cart__price">{unavailableItems.has(it) ? translateText('Proizvod trenutno nije dostupan.') : money(it.price * it.qty)}</div>
                       <div className="cart__qtyWrap">
                         <button
                           className="qty__btn"
@@ -422,6 +422,9 @@ export default function Cart() {
           >
             <h3 className="summary-title">{translateText("Pregled porudžbine")}</h3>
 
+            {unavailableItems.size > 0 ? (
+              <p role="status">{translateText('Uklonite nedostupne proizvode iz korpe da biste nastavili kupovinu.')}</p>
+            ) : <>
             <div className="shipping-progress">
               <div className="shipping-progress__label">
                 {isFreeShipping ? (
@@ -503,6 +506,7 @@ export default function Cart() {
               success={successMsg}
               loading={loading}
             />
+            </>}
 
             <div className="cart__note">
               <ShieldCheck size={16} aria-hidden />{translateText(" Sigurna kupovina i garancija")}</div>

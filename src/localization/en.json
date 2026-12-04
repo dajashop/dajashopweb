@@ -811,6 +811,8 @@
   "Čuvanje nije uspelo": "Could not save",
   "Proizvod je ostao u korpi. Proverite da li browser dozvoljava lokalno čuvanje.": "The product remains in your basket. Check whether your browser allows local storage.",
   "Proizvod trenutno nije dostupan.": "This product is currently unavailable.",
+  "Proizvodi nedostupni za poručivanje": "Items unavailable to order",
+  "Uklonite nedostupne proizvode iz korpe da biste nastavili kupovinu.": "Remove the unavailable items from your cart to continue checkout.",
   "Za ovaj proizvod je već izabrana maksimalna količina.": "The maximum quantity for this product is already selected.",
   "Sačuvana lista je promenjena ili nije dostupna. Pokušajte ponovo.": "The saved list has changed or is unavailable. Please try again.",
   "Proizvod nije vraćen": "Product was not moved",

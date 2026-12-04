@@ -80,7 +80,7 @@ export default function Checkout() {
  };
  const [order,setOrder]=useState(null), [note,setNote]=useState(''), [busy,setBusy]=useState(false), [error,setError]=useState('');
  const [confirmedQuote, setConfirmedQuote] = useState(null);
- useCartPrices(items, dispatch, ready && !order && !busy, step === 2);
+ const unavailableItems = useCartPrices(items, dispatch, ready && !order && !busy, step === 2);
  const [addressBook, setAddressBook] = useState(null);
  const [addressReload, setAddressReload] = useState(0);
  const [receiptOwner, setReceiptOwner] = useState(null);
@@ -419,6 +419,17 @@ export default function Checkout() {
  if (!order && !ready) return <CartLoading checkout failed={loadFailed} retry={retryCart} />;
  if (!order && !busy && !items.length && !readCheckoutAttempt(accountId)) {
    return <><SEOHead title={t('Plaćanje')} noIndex/><CartLoading checkout empty /></>;
+ }
+ if (!order && !busy && unavailableItems.size > 0) {
+   return <div className="checkout-page checkout-flow">
+     <SEOHead title={t('Plaćanje')} noIndex/>
+     <section className="flow-review">
+       <h1>{t('Proizvodi nedostupni za poručivanje')}</h1>
+       <ul>{[...unavailableItems].map(item => <li key={item.lineId || item.id}>{item.name}</li>)}</ul>
+       <p>{t('Uklonite nedostupne proizvode iz korpe da biste nastavili kupovinu.')}</p>
+       <Link to="/cart" className="flow-back"><ArrowLeft size={16}/>{t('Povratak u korpu')}</Link>
+     </section>
+   </div>;
  }
  return <div className={`checkout-page checkout-flow${finalStage ? ' flow-confirmation' : ''}${order ? ' flow-received' : ''}`}><SEOHead title={t('Plaćanje')} noIndex/><div ref={layout} className="flow-layout"><div className="flow-left"><div ref={heading} tabIndex={-1} className="flow-heading">
  {!order && <div className="flow-step-intro">
