@@ -5,7 +5,7 @@ import { customerApi, subscribePublicCatalogRealtime } from '../services/dajaPla
 import { applyPublicProductRealtimeEvent } from '../services/products';
 import { useConsent } from './ConsentContext.jsx';
 import { clearGuestCart, guestCartItems, loadAccountCart, saveGuestCart } from '../services/guestCart.js';
-import { sellingPrice } from '../utils/productPrice.js';
+import { removeCatalogProduct, updateCatalogProduct } from '../utils/catalogListItems.js';
 
 function cartLine(item) {
   return item.lineId && item.lineId !== item.id ? item.lineId : item.variantId || item.id;
@@ -46,37 +46,9 @@ function reducer(state, action) {
       return state.map((item, i) => i === index ? { ...action.item, qty: item.qty } : item);
     }
     case 'REMOVE_PRODUCT':
-      return state.filter(
-        (item) =>
-          (!action.productId || item.id !== action.productId) &&
-          (!action.slug || item.slug !== action.slug),
-      );
+      return removeCatalogProduct(state, action.productId, action.slug);
     case 'UPDATE_PRODUCT':
-      return state.map((item) => {
-        const product = action.product;
-        if (item.id !== product.id && item.slug !== product.slug) return item;
-        if (item.variantId && item.variantId !== product.variantId) return item;
-        return {
-          ...item,
-          id: product.id ?? item.id,
-          productId: product.productId ?? product.id ?? item.productId,
-          variantId: product.variantId ?? item.variantId,
-          name: product.name ?? item.name,
-          price: sellingPrice(product) ?? item.price,
-          image:
-            product.image ??
-            product.mainImageUrl ??
-            product.primaryImageUrl ??
-            item.image,
-          thumb:
-            product.thumbnailUrl ??
-            product.image ??
-            product.primaryImageUrl ??
-            item.thumb,
-          brand: product.brand !== undefined ? product.brand : item.brand,
-          slug: product.slug ?? item.slug,
-        };
-      });
+      return updateCatalogProduct(state, action.product);
     case 'REPRICE':
       return state === action.items
         ? state.map((item, index) => ({ ...item, price: action.prices[index] }))

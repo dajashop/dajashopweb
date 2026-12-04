@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { sellingPrice } from '../utils/productPrice.js';
+import { removeCatalogProduct, updateCatalogProduct } from '../utils/catalogListItems.js';
 import { useFlash } from '../hooks/useFlash';
 import { useAuth } from '../hooks/useAuth';
 import { customerApi } from '../services/dajaPlatform';
@@ -149,39 +149,13 @@ export const WishlistProvider = ({ children }) => {
     const applyProductChange = (event) => {
       const change = event.detail;
       if (change?.type === 'upsert' && change.product?.id) {
-        const product = change.product;
-        setWishlist((current) =>
-          current.map((item) => {
-            if (item.id !== product.id && item.slug !== product.slug) return item;
-            if (item.variantId && item.variantId !== product.variantId) return item;
-            return {
-              ...item,
-              id: product.id ?? item.id,
-              productId: product.productId ?? product.id ?? item.productId,
-              variantId: product.variantId ?? item.variantId,
-              name: product.name ?? item.name,
-              price: sellingPrice(product) ?? item.price,
-              image:
-                product.image ??
-                product.mainImageUrl ??
-                product.primaryImageUrl ??
-                item.image,
-              thumb:
-                product.thumbnailUrl ??
-                product.image ??
-                product.primaryImageUrl ??
-                item.thumb,
-              brand: product.brand !== undefined ? product.brand : item.brand,
-              slug: product.slug ?? item.slug,
-            };
-          }),
-        );
+        setWishlist((current) => updateCatalogProduct(current, change.product));
       }
       if (userId && change?.type === 'delete' && change.id) {
-        setWishlist((current) => current.filter((item) => item.id !== change.id));
+        setWishlist((current) => removeCatalogProduct(current, change.id));
       }
       if (userId && change?.type === 'deleteBySlug' && change.slug) {
-        setWishlist((current) => current.filter((item) => item.slug !== change.slug));
+        setWishlist((current) => removeCatalogProduct(current, undefined, change.slug));
       }
     };
     window.addEventListener('daja:products-changed', applyProductChange);
