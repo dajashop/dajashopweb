@@ -26,7 +26,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   useEffect(() => { previewAllowed.current = preferencesAllowed; }, [preferencesAllowed]);
   const seed = page?.data?.[seedField];
   const cacheKey = listingKey(route, includeHiddenForAdmin);
-  const brandPage = enabled && persistentCatalogKey(listingKey(route, false)) === 'brand';
+  const retainedFirstPage = enabled && route.startsWith('page?') && Boolean(persistentCatalogKey(listingKey(route, false)));
   const query = route.startsWith('page?') ? new URLSearchParams(route.slice(5)) : null;
   const firstPage = route === 'home' || query?.get('page') === '1';
   const department = query?.get('department') || seedField;
@@ -39,12 +39,13 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   const retryAction = useRef(null);
   const current = state.route === cacheKey ? state.data : cachedResource(cacheKey, true);
   const error = state.request === cacheKey ? state.error : null;
-  const preview = enabled && !current && !error && firstPage
-    ? listingPreview(cacheKey) || (brandPage ? cachedResource(cacheKey) : null)
+  const staffPage = includeHiddenForAdmin && route.startsWith('page?');
+  const preview = enabled && !current && !error
+    ? (firstPage && listingPreview(cacheKey)) || (retainedFirstPage || staffPage ? cachedResource(cacheKey) : null)
     : null;
   // Public cards may remain while the same route gains staff access. Never
   // carry hidden cards back into a public scope or another department.
-  const promotingPublic = includeHiddenForAdmin && state.scope === `public:${department}` && state.route === listingKey(route, false);
+  const promotingPublic = Boolean(state.data) && includeHiddenForAdmin && state.scope === `public:${department}` && state.route === listingKey(route, false);
   const previousData = current || preview || (state.scope === scope || promotingPublic ? state.data : null);
   const activeProductRefresh = !preview && state.route === cacheKey && state.pending && state.productRefresh;
   const dirty = !error && changedListingCards(previousData, activeProductRefresh);
@@ -65,7 +66,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   const changingPage = displayingPrevious && route.startsWith('page?') && previousRoute.startsWith('page?')
     && new URLSearchParams(route.slice(5)).get('page') !== new URLSearchParams(previousRoute.slice(5)).get('page');
   const busy = enabled && !error && (state.request !== cacheKey || state.pending || !current);
-  const needsPublicPreview = enabled && includeHiddenForAdmin && firstPage && route.startsWith('page?')
+  const needsPublicPreview = enabled && staffPage
     && state.request === cacheKey && state.pending && !current && !preview && !promotingPublic && !error;
   useEffect(() => {
     if (!needsPublicPreview) return undefined;
@@ -75,16 +76,22 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       return { ...previous, route: publicKey, scope: `public:${department}`, data: value };
     });
     const saved = cachedResource(publicKey, true);
-    if (saved) { showPublic(saved); return undefined; }
-    // A slow staff session renewal can finish independently of the visible models.
+    if (saved?.items?.length) { showPublic(saved); return undefined; }
+    // Public cards can paint while the authenticated page (including hidden models) is in flight.
     const controller = new AbortController();
+    const showRetained = value => {
+      if (!controller.signal.aborted && value?.items?.length) showPublic({ ...value, _catalogStale: true });
+    };
+    const retained = cachedResource(publicKey) || listingPreview(publicKey);
+    if (retained?.items?.length) showRetained(retained);
+    else if (firstPage && previewAllowed.current) void restoreCatalogResource(publicKey).then(showRetained);
     const timer = window.setTimeout(() => {
       requestListing(route, false, controller.signal).then(value => {
-        if (!controller.signal.aborted) showPublic(value);
+        if (!controller.signal.aborted && value?.items?.length) showPublic(value);
       }).catch(() => {});
     }, 180);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [needsPublicPreview, route, cacheKey, department]);
+  }, [needsPublicPreview, route, cacheKey, department, firstPage]);
   useEffect(() => {
     if (!enabled) return undefined;
     const controller = new AbortController();
@@ -123,10 +130,6 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
         if (restore && !includeHiddenForAdmin && !known && !catalogRequestPending(cacheKey)) {
           known = await restoreCatalogResource(cacheKey);
           if (!active()) return;
-          if (known && includeHiddenForAdmin && cachedResource(cacheKey, true)) {
-            showResult(known);
-            return;
-          }
           if (firstPage && known?.items.length) {
             setState({ route: cacheKey, request: cacheKey, scope, data: known, error: null, pending: true });
           }
@@ -171,7 +174,12 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
     };
     if (!includeHiddenForAdmin && !initial) void load(true, true);
     else if (!cachedResource(cacheKey, true)) void load(false, true);
+    let refreshOnReturn = false;
     const refresh = event => {
+      if (document.hidden && ['listings', 'staff-listings'].includes(event.detail?.scope)) {
+        if (!(includeHiddenForAdmin && event.detail?.ready) && catalogAffected(cacheKey, known, event.detail)) refreshOnReturn = true;
+        return;
+      }
       if (event.detail?.ready) {
         if (includeHiddenForAdmin) return;
         if (requestController) pendingReady = event.detail;
@@ -193,7 +201,13 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       void load(true, false, Boolean(productKeys?.length || productId || id || slug));
     };
     const onFocus = () => {
-      if (document.visibilityState === 'visible' && !requestController && !cachedResource(cacheKey, true)) void load(!includeHiddenForAdmin && !route.startsWith('page?'));
+      if (document.visibilityState !== 'visible') return;
+      if (refreshOnReturn) {
+        refreshOnReturn = false;
+        void load(true, true);
+      } else if (!requestController && !cachedResource(cacheKey, true)) {
+        void load(!includeHiddenForAdmin && !route.startsWith('page?'));
+      }
     };
     document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('focus', onFocus);
