@@ -254,9 +254,9 @@ export function catalogRequestPending(key) {
   return Boolean(entry && !entry.controller.signal.aborted);
 }
 
-export function requestResource(key, loader, { signal, force = false, cacheResult = true } = {}) {
+export function requestResource(key, loader, { signal, force = false, revalidate = false, cacheResult = true } = {}) {
   if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
-  const stored = cacheResult && !force && cachedResource(key, true);
+  const stored = cacheResult && !force && !revalidate && cachedResource(key, true);
   if (stored) return Promise.resolve(stored);
   let entry = requests.get(key);
   if (!entry || (force && !entry.force)) {

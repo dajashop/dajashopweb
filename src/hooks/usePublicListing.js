@@ -11,12 +11,12 @@ import { useConsent } from '../context/ConsentContext.jsx';
 import { persistentCatalogKey } from '../services/catalogDiskCache.js';
 
 const listingKey = (route, admin) => `${admin ? 'admin' : 'listing'}:${route}`;
-function requestListing(route, admin, signal, force = false, previous) {
+function requestListing(route, admin, signal, { force = false, revalidate = false, previous } = {}) {
   const key = listingKey(route, admin);
   const cards = (previous || cachedResource(key) || listingPreview(key))?.items;
   return requestResource(key,
     requestSignal => admin ? catalogApi.adminListing(route, requestSignal, cards) : catalogApi.listing(route, requestSignal, force, cards),
-    { signal, force });
+    { signal, force, revalidate });
 }
 export default function usePublicListing(route, seedField, enabled = true, includeHiddenForAdmin = false) {
   const page = usePageData();
@@ -112,7 +112,12 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
           }
         }
         const joinInitialRead = restore && catalogRequestPending(cacheKey);
-        const result = await requestListing(route, includeHiddenForAdmin, signal, force && !joinInitialRead, known);
+        // Navigation checks the server's version. Only an explicit refresh or change
+        // needs to bypass the server's cache as well as the browser's copy.
+        const revalidate = restore && !includeHiddenForAdmin && route.startsWith('page?');
+        const result = await requestListing(route, includeHiddenForAdmin, signal, {
+          force: force && !joinInitialRead && !revalidate, revalidate, previous: known,
+        });
         if (!active()) return;
         retriedHome = false;
         confirmed = result;
@@ -168,7 +173,7 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
       void load(true, false, Boolean(productKeys?.length || productId || id || slug));
     };
     const onFocus = () => {
-      if (document.visibilityState === 'visible' && !requestController && !cachedResource(cacheKey, true)) void load(!includeHiddenForAdmin);
+      if (document.visibilityState === 'visible' && !requestController && !cachedResource(cacheKey, true)) void load(!includeHiddenForAdmin && !route.startsWith('page?'));
     };
     document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('focus', onFocus);

@@ -5,6 +5,9 @@ let activeRevalidations = 0;
 const metaHeader = 'X-Daja-Catalog-Cache';
 export const isMarketingParameter = name => name.startsWith('utm_') || name === 'gclid' || name === 'fbclid';
 const publicRoot = '/public/catalog/';
+// Keep listing bytes for conditional validation. Availability during an outage
+// is still bounded by the origin's much shorter staleUntil.
+const listingRetentionSeconds = 3600;
 const defaultPaths = new Set(['', '/catalog', '/muski-satovi', '/zenski-satovi', '/naocare', '/baterije', '/daljinski']);
 const publicListingPaths = new Set([...defaultPaths, ...catalogLandings.map(({ path }) => path)]);
 const bypass = request => request.headers.get('X-Daja-Catalog-Refresh') === '1' || /(?:^|,)\s*(?:no-cache|no-store)\s*(?:,|$)/i.test(request.headers.get('Cache-Control') || '');
@@ -97,7 +100,8 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
     if (source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
       const stored = new Headers(headers);
       stored.delete('Server-Timing');
-      stored.set('Cache-Control', `public,max-age=${Math.ceil((data.staleUntil - Date.now()) / 1000)}`);
+      const retention = normalized.startsWith(publicRoot + 'page?') ? listingRetentionSeconds : Math.ceil((data.staleUntil - Date.now()) / 1000);
+      stored.set('Cache-Control', `public,max-age=${retention}`);
       ctx.waitUntil(cache.put(key, new Response(body, { headers: stored })).catch(() => {}));
     } else if (source.status === 200 || source.status === 404 || source.status === 410 || (source.status >= 300 && source.status < 400)) {
       await cache.delete(key).catch(() => {});
@@ -150,11 +154,11 @@ export function publicHtmlKey(request, apiBase, release) {
   return cacheKey(request, 'html', release + ':' + apiBase + ':' + url.pathname);
 }
 
-export function storePublicHtml(ctx, key, html, response, deadline) {
+export function storePublicHtml(ctx, key, html, response, deadline, listing) {
   const seconds = Math.floor((deadline - Date.now()) / 1000);
   if (!key || !Number.isFinite(seconds) || seconds < 1 || html.length > 512 * 1024) return;
   const headers = new Headers(response.headers);
-  headers.set('Cache-Control', `public,max-age=${seconds}`);
+  headers.set('Cache-Control', `public,max-age=${listing ? listingRetentionSeconds : seconds}`);
   headers.set('X-Daja-Html-Fresh-Until', String(deadline));
   headers.delete('Server-Timing');
   ctx.waitUntil(caches.default.put(key, new Response(html, { headers })).catch(() => {}));

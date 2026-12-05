@@ -17,6 +17,9 @@ async function start() {
   const root = document.getElementById('root');
   const dataElement = document.getElementById('daja-page-data');
   const pageData = dataElement ? unpackCatalogPageData(JSON.parse(dataElement.textContent)) : null;
+  if (pageData?.catalogPage && dataElement.dataset.validatedListing) {
+    pageData.catalogPage._catalogCache = JSON.parse(dataElement.dataset.validatedListing);
+  }
   const pathname = window.location.pathname;
   const language = pathLanguage(pathname);
   const hydrate = Boolean(pageData && root.hasChildNodes());

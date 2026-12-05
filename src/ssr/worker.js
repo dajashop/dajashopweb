@@ -1,5 +1,5 @@
 import visitLanguageBoot from '../localization/visitLanguageBoot.js?raw';
-/* global HTMLRewriter, __DAJA_SSR_RELEASE__, __DAJA_HOME_TEMPLATE__ */
+/* global HTMLRewriter, __DAJA_SSR_RELEASE__, __DAJA_SSR_TEMPLATE__ */
 import { edgeCatalogRoute, isMarketingParameter, publicHtmlKey, readEdgeCatalog, storePublicHtml } from './catalogCache.js';
 import { renderDocument, renderPage } from './entry-server.jsx';
 import { catalogDepartment, isProductPath, loadPage, PUBLIC_PATHS } from './loadPage.js';
@@ -140,9 +140,10 @@ async function serveRequest(request, env, ctx) {
     const retainedHtml = htmlKey ? caches.default.match(htmlKey).catch(() => null) : null;
     const documentUrl = htmlKey ? new URL(url.pathname, url) : url;
     const dataTiming = new Set();
+    const department = catalogDepartment(path);
     try {
-      const templateLoad = path === '/'
-        ? { response: new Response(), text: __DAJA_HOME_TEMPLATE__ }
+      const templateLoad = path === '/' || department
+        ? { response: new Response(), text: __DAJA_SSR_TEMPLATE__ }
         : env.ASSETS.fetch(new Request(new URL('/', url)))
           .then(async response => ({ response, text: await response.text() }))
           .catch(() => null);
@@ -183,14 +184,14 @@ async function serveRequest(request, env, ctx) {
       const stale = snapshot.product?._catalogStale || snapshot.catalogPage?._catalogStale || snapshot.homeProducts?._catalogStale || snapshot.homeHero?._catalogStale;
       const signature = !stale && resources.every(item => item?.etag) ? JSON.stringify(resources.map(item => item.etag)) : null;
       const cachedHtml = await retainedHtml;
-      if (signature && cachedHtml && cachedHtml.headers.get('X-Daja-Html-Resources') === signature &&
-          Number(cachedHtml.headers.get('X-Daja-Html-Fresh-Until')) > Date.now()) {
+      if (signature && deadline > Date.now() && cachedHtml && cachedHtml.headers.get('X-Daja-Html-Resources') === signature &&
+          (department || Number(cachedHtml.headers.get('X-Daja-Html-Fresh-Until')) > Date.now())) {
         const headers = new Headers(cachedHtml.headers);
         headers.set('Cache-Control', 'no-store');
-        headers.set('Server-Timing', 'edge_html;desc="validated"');
+        headers.set('Server-Timing', [...dataTiming, 'edge_html;desc="validated"'].join(', '));
+        if (department) headers.set('X-Daja-Validated-Listing', JSON.stringify(snapshot.catalogPage._catalogCache));
         return new Response(cachedHtml.body, { headers });
       }
-      const department = catalogDepartment(path);
       if (department && snapshot.filters[department]) {
         const configuration = snapshot.filters[department];
         if (isBrandPath(path)) {
@@ -232,7 +233,7 @@ async function serveRequest(request, env, ctx) {
       const response = new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
       if (signature) {
         response.headers.set('X-Daja-Html-Resources', signature);
-        storePublicHtml(ctx, htmlKey, html, response, deadline);
+        storePublicHtml(ctx, htmlKey, html, response, deadline, department);
       }
       return response;
     } catch (error) {
@@ -287,7 +288,7 @@ export default {
       if (publicPath === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
         console.error('Serving the home page in the browser', { event: 'ssr_home_fallback', errorType: error?.name });
         const language = pathLanguage(path);
-        const html = __DAJA_HOME_TEMPLATE__.replace('<html lang="sr">', `<html lang="${language}">`);
+        const html = __DAJA_SSR_TEMPLATE__.replace('<html lang="sr">', `<html lang="${language}">`);
         response = new Response(request.method === 'HEAD' ? null : html, { headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'X-Robots-Tag': 'noindex,follow',
@@ -303,6 +304,8 @@ export default {
     let headers = new Headers(response.headers);
     for (const [name, value] of SECURITY_HEADERS) headers.set(name, value);
     headers.delete('X-Daja-Html-Fresh-Until');
+    const listingMetadata = headers.get('X-Daja-Validated-Listing');
+    headers.delete('X-Daja-Validated-Listing');
     headers.set('Content-Language', pathLanguage(new URL(request.url).pathname));
     if (/text\/html/i.test(headers.get('Content-Type') || '')) {
       const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24))));
@@ -316,6 +319,9 @@ export default {
       headers.delete('ETag');
       headers.delete('Content-Length');
       const rewriter = new HTMLRewriter();
+      if (listingMetadata) rewriter.on('script#daja-page-data', { element(element) {
+        element.setAttribute('data-validated-listing', listingMetadata);
+      } });
       if (regionalPage) rewriter.on('head', { element(head) {
         let fallback = '';
         if (preferred && preferred !== pathLanguage(path)) {

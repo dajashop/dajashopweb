@@ -47,7 +47,7 @@ await build({
     'process.env.NODE_ENV': JSON.stringify('production'),
     __DAJA_SSR_RELEASE__: JSON.stringify(randomUUID()),
     __DAJA_PUBLIC_PAGE_ASSETS__: JSON.stringify(routeAssets),
-    __DAJA_HOME_TEMPLATE__: JSON.stringify(template),
+      __DAJA_SSR_TEMPLATE__: JSON.stringify(template),
   },
   ssr: { target: 'webworker', noExternal: true },
   build: {
