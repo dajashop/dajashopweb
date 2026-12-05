@@ -138,7 +138,7 @@ function readerStationPreview(form, pendingPrice, barcode, defaultName) {
     modelNumber: form.mpn?.trim() || undefined,
     gender: form.gender?.trim() || undefined,
     departmentSlug: form.department || undefined,
-    sku: form.labelSku?.trim() || undefined,
+    sku: form.sku?.trim() || undefined,
     variantName: form.posName?.trim() || undefined,
     barcode: barcode || undefined,
     imageUrl,
@@ -148,7 +148,7 @@ function readerStationPreview(form, pendingPrice, barcode, defaultName) {
 }
 
 function applyReaderEdits(form, edits) {
-  const { visualSpecs, sku, variantName, ...label } = edits;
+  const { visualSpecs, variantName, ...label } = edits;
   const specs = { ...form.specs };
   for (const [slug, value] of Object.entries(visualSpecs || {})) {
     if (!readerVisualSpecs.has(slug)) continue;
@@ -159,7 +159,6 @@ function applyReaderEdits(form, edits) {
   }
   return {
     ...form, ...label, specs,
-    ...(sku !== undefined ? { labelSku: sku } : {}),
     ...(variantName !== undefined ? { posName: variantName } : {}),
   };
 }
@@ -294,7 +293,6 @@ export default function AdminProductModal({
   const [form, setForm] = useState({
     name: '',
     posName: '',
-    labelSku: '',
     brand: '',
     category: '',
     price: '',
@@ -624,7 +622,6 @@ export default function AdminProductModal({
               : [],
         sku: product.variants?.[0]?.sku || product.sku || '',
         posName: product.variants?.[0]?.posName ?? product.posName ?? '',
-        labelSku: product.variants?.[0]?.labelSku ?? product.labelSku ?? '',
         barcode: product.variants?.[0]?.barcode || product.barcode || '',
         mpn: product.variants?.[0]?.mpn || product.mpn || '',
         itemCondition: product.itemCondition || product.item_condition || 'new',
@@ -693,9 +690,11 @@ export default function AdminProductModal({
       setSelectedPieceIndex(0);
     } else if (initialProductDraftRef.current?.form) {
       const savedDraft = initialProductDraftRef.current;
+      const { labelSku: legacySku, ...draftForm } = savedDraft.form;
       setForm((previous) => ({
         ...previous,
-        ...savedDraft.form,
+        ...draftForm,
+        sku: draftForm.sku?.trim() || legacySku?.trim() || '',
         images: Array.isArray(savedDraft.form.images) ? savedDraft.form.images : [],
         specs: savedDraft.form.specs || {},
         variants: Array.isArray(savedDraft.form.variants) ? savedDraft.form.variants : [],
@@ -751,7 +750,6 @@ export default function AdminProductModal({
     const hasDraftContent = Boolean(
       form.name?.trim() ||
         form.posName?.trim() ||
-        form.labelSku?.trim() ||
         form.brand?.trim() ||
         form.category?.trim() ||
         form.price !== '' ||
@@ -1406,8 +1404,6 @@ export default function AdminProductModal({
             mpn: form.mpn?.trim() || null,
             ...(form.posName !== (product?.variants?.[0]?.posName ?? product?.posName ?? '')
               ? { posName: form.posName?.trim() || null } : {}),
-            ...(form.labelSku !== (product?.variants?.[0]?.labelSku ?? product?.labelSku ?? '')
-              ? { labelSku: form.labelSku?.trim() || null } : {}),
             // null explicitly clears the RFID relation in the variant PATCH.
             epc: pieces[0]?.epc || null,
             ...(!product || regularPriceEditedRef.current
@@ -2133,20 +2129,6 @@ export default function AdminProductModal({
                       onChange={(e) => handleChange('posName', e.target.value)}
                       className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 text-neutral-900 outline-none focus:ring-2 focus:ring-neutral-200 focus:border-neutral-400 transition-all font-medium"
                       placeholder="Unesite poseban naziv za kasu"
-                    />
-                  </label>
-                </div>
-                <div className="order-3">
-                  <label className="block">
-                    <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1 block">
-                      Šifra za etiketu (opciono)
-                    </span>
-                    <input
-                      value={form.labelSku || ''}
-                      maxLength={120}
-                      onChange={(e) => handleChange('labelSku', e.target.value)}
-                      className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-2 text-sm text-neutral-600 font-mono outline-none focus:ring-2 focus:ring-neutral-200"
-                      placeholder="npr. ECB-900DB-1BER"
                     />
                   </label>
                 </div>

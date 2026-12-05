@@ -862,7 +862,7 @@ export const adminCatalogApi = {
     const variant = {
       ...(source.id ? { id: source.id } : {}),
       sku: source.sku, barcode: source.barcode || null, mpn: product.mpn || source.mpn || null,
-      name: source.name, posName: source.posName, labelSku: source.labelSku, gender: source.gender || null,
+      name: source.name, posName: source.posName, gender: source.gender || null,
       ...(source.epc !== undefined ? { epc: source.epc } : {}),
       ...(hasPrice ? { currentPriceAmount: source.currentPriceAmount ?? Math.round(Number(source.price || 0) * 100) } : {}),
       currency: source.currency || 'RSD', attributes: source.attributes || {},
@@ -936,7 +936,6 @@ export const adminCatalogApi = {
           ...(variant.epc !== undefined ? { epc: variant.epc } : {}),
           name: variant.name,
           posName: variant.posName,
-          labelSku: variant.labelSku,
           gender: variant.gender || null,
           ...(currentPriceAmount !== undefined ? { currentPriceAmount } : {}),
           currency: variant.currency || 'RSD',
