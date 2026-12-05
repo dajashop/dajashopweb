@@ -51,10 +51,11 @@ function metadata(response) {
   return null;
 }
 
-function withTiming(response, state) {
+function withTiming(response, state, timings) {
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'no-store');
   headers.append('Server-Timing', `edge_catalog;desc="${state}"`);
+  if (timings) for (const [name, ms] of Object.entries(timings)) headers.append('Server-Timing', name + ';dur=' + ms.toFixed(1));
   return new Response(response.body, { status: response.status, headers });
 }
 
@@ -70,7 +71,10 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
   const force = bypass(request);
   const cache = caches.default;
   const key = cacheKey(request, 'data', apiBase + normalized);
+  const timings = {};
+  const lookupStarted = performance.now();
   const retained = force ? null : await cache.match(key).catch(() => undefined);
+  timings.edge_lookup = performance.now() - lookupStarted;
   const previous = retained ? metadata(retained) : null;
   // Always validate the durable origin representation before serving cached bytes.
 
@@ -79,7 +83,11 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
   if (activeRevalidations >= 64) return fetchOrigin(normalized);
   async function validate() {
     const cachedForRevalidation = retained?.clone();
-    const response = await fetchOrigin(normalized, previous?.etag);
+    const originStarted = performance.now();
+    let response;
+    try { response = await fetchOrigin(normalized, previous?.etag); }
+    finally { timings.edge_origin = performance.now() - originStarted; }
+    const bodyStarted = performance.now();
     const refreshed = response.status === 304 && retained ? metadata(response) : null;
     if (response.status === 304 && !refreshed) throw new Error('Catalog validation was incomplete');
     const source = refreshed ? cachedForRevalidation : response;
@@ -92,14 +100,18 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
       if (payload?.data?._catalogCache) payload.data._catalogCache = refreshed;
       body = new TextEncoder().encode(JSON.stringify(payload));
       headers.set(metaHeader, JSON.stringify(refreshed));
+      headers.delete('X-Request-Id');
+      if (response.headers.has('X-Request-Id')) headers.set('X-Request-Id', response.headers.get('X-Request-Id'));
       headers.set('Server-Timing', response.headers.get('Server-Timing') || 'catalog_cache;desc="confirmed"');
     } else {
       body = await source.arrayBuffer();
     }
+    timings.edge_body = performance.now() - bodyStarted;
     const data = refreshed || metadata(response);
     if (source.status === 200 && data?.freshUntil > Date.now() && body.byteLength <= 512 * 1024 && !headers.has('Set-Cookie')) {
       const stored = new Headers(headers);
       stored.delete('Server-Timing');
+      stored.delete('X-Request-Id');
       const retention = normalized.startsWith(publicRoot + 'page?') ? listingRetentionSeconds : Math.ceil((data.staleUntil - Date.now()) / 1000);
       stored.set('Cache-Control', `public,max-age=${retention}`);
       ctx.waitUntil(cache.put(key, new Response(body, { headers: stored })).catch(() => {}));
@@ -125,7 +137,8 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
     }
     headers.delete('Content-Length');
     headers.delete('ETag');
-    return withTiming(Response.json(body, { headers }), state);
+    headers.delete('X-Request-Id');
+    return withTiming(Response.json(body, { headers }), state, timings);
   }
   let result;
   activeRevalidations++;
@@ -140,7 +153,7 @@ export async function readEdgeCatalog(request, ctx, apiBase, route, originHeader
     return readStale(previous.staleUntil, 'stale');
   }
   return withTiming(new Response(result.body, { status: result.status, headers: result.headers }),
-    result.refreshed ? 'revalidated' : 'miss');
+    result.refreshed ? 'revalidated' : 'miss', timings);
 }
 
 export function publicHtmlKey(request, apiBase, release) {
