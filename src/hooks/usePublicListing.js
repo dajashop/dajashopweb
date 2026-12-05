@@ -65,6 +65,26 @@ export default function usePublicListing(route, seedField, enabled = true, inclu
   const changingPage = displayingPrevious && route.startsWith('page?') && previousRoute.startsWith('page?')
     && new URLSearchParams(route.slice(5)).get('page') !== new URLSearchParams(previousRoute.slice(5)).get('page');
   const busy = enabled && !error && (state.request !== cacheKey || state.pending || !current);
+  const needsPublicPreview = enabled && includeHiddenForAdmin && firstPage && route.startsWith('page?')
+    && state.request === cacheKey && state.pending && !current && !preview && !promotingPublic && !error;
+  useEffect(() => {
+    if (!needsPublicPreview) return undefined;
+    const publicKey = listingKey(route, false);
+    const showPublic = value => setState(previous => {
+      if (previous.request !== cacheKey || !previous.pending) return previous;
+      return { ...previous, route: publicKey, scope: `public:${department}`, data: value };
+    });
+    const saved = cachedResource(publicKey, true);
+    if (saved) { showPublic(saved); return undefined; }
+    // A slow staff session renewal can finish independently of the visible models.
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      requestListing(route, false, controller.signal).then(value => {
+        if (!controller.signal.aborted) showPublic(value);
+      }).catch(() => {});
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [needsPublicPreview, route, cacheKey, department]);
   useEffect(() => {
     if (!enabled) return undefined;
     const controller = new AbortController();

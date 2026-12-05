@@ -6,7 +6,7 @@ import { CatalogPreparationContext } from '../context/CatalogPreparation.jsx';
 import { backgroundCatalogAllowed, prepareCatalogRoutes } from '../services/catalogPreparation.js';
 import { CatalogParamsContext } from '../context/CatalogParams.jsx';
 import { catalogUrl, decodeCatalogParams, filterUrlEntries, urlSlug, brandDisplayName } from '../utils/catalogUrls.js';
-import { motion } from 'framer-motion';
+import { motion as Motion } from 'framer-motion';
 import { Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 
 // Komponente
@@ -272,7 +272,7 @@ export default function Catalog({ department = 'satovi', seo }) {
   };
 
   const totalCount = listing.data?.total || 0;
-  const hiddenCount = includeHiddenForAdmin ? listing.data?.hiddenCount || 0 : null;
+  const hiddenCount = includeHiddenForAdmin ? listing.data?.hiddenCount : null;
   const page = listing.changingPage ? Number(configuredParams.get('page')) || 1 : listing.data?.page || 1;
   const getPageUrl = (number) => {
     const next = new URLSearchParams(sp);
@@ -366,7 +366,7 @@ export default function Catalog({ department = 'satovi', seo }) {
   };
 
   return (
-    <CatalogPreparationContext.Provider value={preparationReady ? prepareFilter : null}><CatalogParamsContext.Provider value={[configuredParams, setSp]}><motion.div
+    <CatalogPreparationContext.Provider value={preparationReady ? prepareFilter : null}><CatalogParamsContext.Provider value={[configuredParams, setSp]}><Motion.div
       className="catalog-page"
       initial={false}
       animate={{ opacity: 1 }}
@@ -404,7 +404,7 @@ export default function Catalog({ department = 'satovi', seo }) {
         summary={<>
                 {translateText(listing.displayingPrevious ? (err ? 'Novi rezultati trenutno nisu dostupni' : 'Učitavanje novih rezultata…') : listing.data ? `Ukupno ${totalCount} proizvoda` : 'Učitavanje proizvoda…')}
                 {listing.updating && <span className="ml-2 inline-flex items-center gap-1 text-neutral-500" role="status"><Loader2 size={14} className="animate-spin" />{translateText(" Osvežavanje…")}</span>}
-                {includeHiddenForAdmin && listing.data && !listing.data.staffUnavailable && (
+                {hiddenCount != null && !listing.data.staffUnavailable && (
                   <span className="ml-2 text-neutral-500">{translateText("· Sakriveno ")}{translateText(hiddenCount)}
                   </span>
                 )}
@@ -414,7 +414,7 @@ export default function Catalog({ department = 'satovi', seo }) {
           facetsPending: listing.displayingPrevious || loading, configurationLoading: filterConfigurationLoading, configurationError: filterConfigurationError }}
         scrollKey={scrollKey}
       >
-          <motion.div
+          <Motion.div
             data-catalog-listing
             data-listing-key={includeHiddenForAdmin ? `admin:${requestKey}` : requestKey}
             aria-busy={listing.updating || loading || filterConfigurationLoading}
@@ -424,8 +424,8 @@ export default function Catalog({ department = 'satovi', seo }) {
             transition={{ duration: 0.3, ease: 'easeOut' }}
           >
             {translateText(renderContent())}
-          </motion.div>
+          </Motion.div>
       </CatalogListingLayout>
-    </motion.div></CatalogParamsContext.Provider></CatalogPreparationContext.Provider>
+    </Motion.div></CatalogParamsContext.Provider></CatalogPreparationContext.Provider>
   );
 }
