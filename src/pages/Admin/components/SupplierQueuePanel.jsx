@@ -1,4 +1,5 @@
 import AdminSkeleton from '../../../components/AdminSkeleton.jsx';
+import SupplierStockInbox from './SupplierStockInbox';
 import SupplierLinksWorkspace from './SupplierLinksWorkspace';
 import { NAMES, CODES, STATUS, date, number, hasStock } from './supplierLinkDisplay';
 import React, {
@@ -41,7 +42,9 @@ function ProviderSelect({ value, onChange, all = true, codes = CODES }) {
     </select>
   );
 }
-function Stat({ label, value, tone = '' }) {
+function Stat({ label, value, tone = '', onClick }) {
+  if (onClick) return <button type="button" className="sq-total" onClick={onClick}>
+    <strong className={tone}>{value}</strong><span>{label} <span aria-hidden="true">↗</span></span></button>;
   return (
     <div className="rounded-xl border border-neutral-100 bg-neutral-50 p-4">
       <div className={`text-2xl font-bold ${tone}`}>{value}</div>
@@ -248,6 +251,16 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     [links, setLinks] = useState({ items: [], total: 0 }),
     [statistics, setStatistics] = useState({ items: [], health: {} }),
     [timeline, setTimeline] = useState({ items: [] });
+  const [inbox, setInbox] = useState({});
+  const [inboxFilter, setInboxFilter] = useState({kind:'', reviewed:false});
+  const [inboxPages, setInboxPages] = useState([]);
+  const inboxBefore = inboxPages.at(-1);
+  const inboxQuery = useMemo(() => ({
+    ...(inboxFilter.kind ? {kind:inboxFilter.kind} : {}),
+    ...(inboxBefore ? {before:inboxBefore} : {}),
+    reviewed:String(inboxFilter.reviewed),
+  }), [inboxFilter, inboxBefore]);
+  const inboxKey = JSON.stringify(inboxQuery);
   const [provider, setProvider] = useState('all');
   const [period, setPeriod] = useState('24h');
   const [criteria, setCriteria] = useState({});
@@ -303,6 +316,15 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     setPage(value);
     setSelected([]);
   };
+  const openMetric = (metric, supplier) => {
+    setCriteria({ ...(metric ? { metric } : {}), ...(supplier ? { providers: supplier } : {}) });
+    setSearch('');
+    setSearchValue('');
+    changePage(1);
+    const target = document.getElementById('supplier-links-heading');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+  };
   const loadController = useRef(null);
   const refreshPending = useRef(true);
   const snapshots = useRef({});
@@ -322,7 +344,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
         return;
       }
       const relativeTime = ['last_day', 'older_week'].includes(filters.checkAge) || ['overdue', 'next_day'].includes(filters.schedule);
-      const stamp = versions && JSON.stringify([versions[key], key === 'links'
+      const stamp = versions?.[key] && JSON.stringify([versions[key], key === 'inbox' ? inboxKey : key === 'links'
         ? [filters, relativeTime ? Math.floor(Date.now() / 60000) : null]
         : key === 'statistics' ? [provider, period] : null]);
       if (!force && stamp && snapshots.current[key] === stamp) return;
@@ -341,6 +363,10 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     };
     try {
       await Promise.allSettled([
+        receive('inbox', () => adminCatalogApi.supplierStockChanges(inboxQuery,controller.signal), value => {
+          setInbox({...value, key:inboxKey});
+          if (!value.items.length && inboxBefore) setInboxPages(previous => previous.at(-1) === inboxBefore ? previous.slice(0,-1) : previous);
+        }),
         receive('providers', () => adminCatalogApi.supplierProviders(controller.signal), value => setProviders(value.items)),
         receive('links', () => adminCatalogApi.supplierLinks(filters, false, controller.signal), value => {
           const lastPage = Math.max(1, Math.ceil(value.total / 50));
@@ -360,7 +386,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
       window.clearTimeout(timeout);
       if (loadController.current === controller) loadController.current = null;
     }
-  }, [filters, filterKey, provider, period]);
+  }, [filters, filterKey, provider, period,inboxKey,inboxQuery,inboxBefore]);
   useEffect(() => {
     const batch = visibleAdminRefresh(async () => {
       if (!refreshPending.current) return;
@@ -406,6 +432,11 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
       setBusy('');
     }
   };
+  const markRead = (ids) => run('read-stock', async () => {
+    await adminCatalogApi.markSupplierChangesRead(ids);
+    setMessage(ids.length === 1 ? 'Promena je označena kao viđena.' : 'Prikazane promene su označene kao viđene.');
+  });
+  const openProduct = id => run('open', async () => onOpenProduct(await adminCatalogApi.getProduct(id)));
   const act = (action, ids, bulk) =>
     run(action, async () => {
       const result = await adminCatalogApi.supplierActions(
@@ -535,15 +566,15 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     return a;
   }, {});
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="sq-dashboard space-y-6">
+      <div className="sq-overview flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-2xl font-bold text-neutral-900">
             <Truck />
             Dobavljači
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            Provere, redovi čekanja i zdravlje sajtova.
+            Praćenje zaliha i provera dobavljača
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -584,6 +615,12 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
           )}
         </div>
       </div>
+      <nav className="sq-jumps" aria-label="Odeljci pregleda dobavljača">
+        <a href="#si-heading">Promene zaliha</a>
+        <a href="#sq-sources">Dobavljači</a>
+        <a href="#supplier-links-heading">Linkovi i grupne akcije</a>
+        <a href="#sq-statistics">Statistika</a>
+      </nav>
       {error && (
         <p
           role="alert"
@@ -600,27 +637,32 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
           {message}
         </p>
       )}
-      {Object.entries(loadErrors).filter(([key, message]) => key !== 'links' && message).map(([key, message]) => <p key={key} role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">{{ providers: 'Dobavljači', statistics: 'Statistika', timeline: 'Raspored' }[key]}: {message} <button onClick={() => void load()}>Pokušaj ponovo</button></p>)}
+      {Object.entries(loadErrors).filter(([key, message]) => key !== 'links' && key !== 'inbox' && message).map(([key, message]) => <p key={key} role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">{{ providers: 'Dobavljači', statistics: 'Statistika', timeline: 'Raspored' }[key]}: {message} <button onClick={() => void load()}>Pokušaj ponovo</button></p>)}
+      <SupplierStockInbox data={inbox} current={inbox.key===inboxKey} filter={inboxFilter} busy={!!busy}
+        onFilter={value=>{setInboxFilter(value);setInboxPages([]);}}
+        onPage={cursor=>setInboxPages(pages=>[...pages,cursor])} canGoBack={inboxPages.length>0}
+        onBack={()=>setInboxPages(pages=>pages.slice(0,-1))} onRead={markRead} onOpen={openProduct}
+        error={loadErrors.inbox} onRetry={()=>load()} />
       {!ready.providers ? (!loadErrors.providers && <AdminSkeleton rows={5} cards />) : <>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
-        <Stat label="Aktivni linkovi firme" value={number(totals.active)} />
-        <Stat label="Isključeni linkovi" value={number(totals.disabled)} />
+        <Stat label="Aktivni linkovi firme" value={number(totals.active)} onClick={()=>openMetric('active')} />
+        <Stat label="Isključeni linkovi" value={number(totals.disabled)} onClick={()=>openMetric('disabled')} />
         <Stat
           label="Linkovi sa problemom"
-          value={number(totals.problems)}
+          onClick={()=>openMetric('problems')} value={number(totals.problems)}
           tone="text-amber-700"
         />
         <Stat
           label="Početne provere na čekanju"
-          value={number(totals.initial)}
+          onClick={()=>openMetric('initial')} value={number(totals.initial)}
         />
         <Stat
-          label="Aktivne provere na celom backendu"
-          value={`${providers[0]?.systemActive || 0} / 20`}
+          label="Provere u toku"
+          onClick={()=>openMetric('running')} value={number(providers.reduce((n,p)=>n+Number(p.ownRunning || 0),0))}
         />
       </div>
       </>}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div id="sq-sources" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {!ready.providers && !loadErrors.providers && <AdminSkeleton rows={3} cards />}
         {providers.map((p) => {
           const automatic =
@@ -629,11 +671,12 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
             manual = !!p.manualPaused;
           const paused = manual || automatic;
           return (
-            <section key={p.providerCode} className={panel}>
+            <section key={p.providerCode} className="sq-provider-card" aria-label={NAMES[p.providerCode]}>
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-lg font-bold">{NAMES[p.providerCode]}</h3>
-                <span
-                  className={`rounded-full px-2.5 py-1 text-xs font-medium ${paused ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}
+                <h3><button type="button" className="sq-card-title" onClick={()=>openMetric(null,p.providerCode)}>{NAMES[p.providerCode]} <span aria-hidden="true">↗</span></button></h3>
+                <button type="button" onClick={() => openMetric('active', p.providerCode)}
+                  title={`Prikaži uključene linkove za ${NAMES[p.providerCode]}`}
+                  className={`rounded-full px-2.5 py-1 text-sm font-semibold ${paused ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}
                 >
                   {manual && automatic
                     ? 'Obe pauze'
@@ -642,23 +685,28 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
                       : automatic
                         ? 'Automatska zaštita'
                         : 'Radi'}
-                </span>
+                </button>
               </div>
-              <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+              <div className="sq-stock-pair">
+                {[['in_stock','Na stanju',p.inStock],['out_of_stock','Nema na stanju',p.outOfStock]].map(([key,label,count]) =>
+                  <button key={key} type="button" data-stock={key}
+                    aria-label={`${NAMES[p.providerCode]}, ${label}, ${number(count)}`}
+                    aria-pressed={criteria.metric === key && criteria.providers === p.providerCode}
+                    onClick={() => openMetric(key,p.providerCode)}><strong>{number(count)}</strong><span>{label}</span></button>)}
+              </div>
+              <div className="sq-card-counts">
                 {[
-                  ['Aktivni', p.ownActive],
-                  ['Isključeni', p.ownDisabled],
-                  ['Neprovereni', p.unverified],
-                  ['Problemi', p.problems],
-                  ['Čeka potvrdu', p.confirmations],
-                  ['Proverava se', p.running],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <strong className="block text-lg">{number(value)}</strong>
-                    <span className="text-neutral-500">{label}</span>
-                  </div>
-                ))}
+                  ['active','Aktivni',p.ownActive],['disabled','Isključeni',p.ownDisabled],
+                  ['unverified','Bez potvrde provere',p.unverified],['problems','Problemi',p.problems],
+                  ['confirmations','Čekaju potvrdu',p.confirmations],['running','U toku',p.ownRunning],
+                  ['initial','Čekaju prvu proveru',p.initialPending],['cycle_limit','Isključeni na 10/10',p.cycleLimit],
+                  ['recent_access','Greške pristupa u 2 h',p.recentAccess],
+                ].map(([key,label,count]) => <button key={key} type="button" data-metric={key}
+                  aria-label={`${NAMES[p.providerCode]}, ${label}, ${number(count)}`}
+                  aria-pressed={criteria.metric === key && criteria.providers === p.providerCode}
+                  onClick={() => openMetric(key,p.providerCode)}><strong>{number(count)}</strong><span>{label}</span></button>)}
               </div>
+              <details className="sq-card-details"><summary>Raspored i zdravlje sajta</summary>
               {p.capacity ? (
                 <div className="mt-4 text-xs">
                   <div className="flex justify-between">
@@ -699,9 +747,9 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
                   {paused ? 'Planirani termin (pauza)' : 'Naredna provera'}:{' '}
                   {date(p.nextCheckAt)}
                 </p>
-                <p>Početne na čekanju: {number(p.initialPending)}</p>
+
                 <p>
-                  Problemi u 2h: {p.badCount}/{p.sampleCount} (
+                  Neuspešni uzorci za ceo sajt u 2 h: {p.badCount}/{p.sampleCount} (
                   {p.sampleCount
                     ? Math.round((p.badCount / p.sampleCount) * 100)
                     : 0}
@@ -714,6 +762,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
                     : 'Nije provereno'}
                 </p>
               </div>
+              </details>
               {manual && (
                 <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
                   <strong>
@@ -785,9 +834,24 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
           );
         })}
       </div>
+      <SupplierLinksWorkspace
+        links={links} current={links.filterKey === filterKey && searchValue.trim() === search}
+        loadError={loadErrors.links} onRetry={() => load()} criteria={criteria} onFilter={updateCriteria} onReset={resetFilters}
+        search={searchValue} onSearch={changeSearch} brands={brands} departments={departments}
+        sort={sort} direction={direction} page={page} onPage={changePage}
+        onSort={value => { setSort(value); changePage(1); }}
+        onDirection={() => { setDirection(value => value === 'asc' ? 'desc' : 'asc'); changePage(1); }}
+        selected={selected} onSelect={setSelected} busy={!!busy} now={now}
+        canWrite={canWrite} canChangeVisibility={canChangeVisibility}
+        onExport={exportCsv} onCheck={(ids, bulk) => act('check', ids, bulk)}
+        onReactivate={ids => act('reactivate', ids)}
+        onDisable={ids => { setReason(''); setDisableIds(ids); }}
+        onVisibility={setSelectedProductVisibility}
+        onOpen={openProduct}
+      />
       <section className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-lg font-bold">Statistika provera</h3>
+          <h3 className="text-lg font-bold" id="sq-statistics">Statistika provera</h3>
           <div className="flex gap-2">
             <ProviderSelect value={provider} onChange={setProvider} />
             <select
@@ -843,21 +907,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
         </details>
         </>}
       </section>
-      <SupplierLinksWorkspace
-        links={links} current={links.filterKey === filterKey && searchValue.trim() === search}
-        loadError={loadErrors.links} onRetry={() => load()} criteria={criteria} onFilter={updateCriteria} onReset={resetFilters}
-        search={searchValue} onSearch={changeSearch} brands={brands} departments={departments}
-        sort={sort} direction={direction} page={page} onPage={changePage}
-        onSort={value => { setSort(value); changePage(1); }}
-        onDirection={() => { setDirection(value => value === 'asc' ? 'desc' : 'asc'); changePage(1); }}
-        selected={selected} onSelect={setSelected} busy={!!busy} now={now}
-        canWrite={canWrite} canChangeVisibility={canChangeVisibility}
-        onExport={exportCsv} onCheck={(ids, bulk) => act('check', ids, bulk)}
-        onReactivate={ids => act('reactivate', ids)}
-        onDisable={ids => { setReason(''); setDisableIds(ids); }}
-        onVisibility={setSelectedProductVisibility}
-        onOpen={id => run('open', async () => onOpenProduct(await adminCatalogApi.getProduct(id)))}
-      />
+
       <section className={panel}>
         <h3 className="flex items-center gap-2 text-lg font-bold">
           <Clock size={18} />

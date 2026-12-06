@@ -1,5 +1,10 @@
 import {
   AlertCircle,
+  Check,
+  Ban,
+  CirclePause,
+  Link2Off,
+  PackageCheck,
   ArrowDown,
   ArrowUp,
   CalendarClock,
@@ -12,7 +17,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Layers,
   ListFilter,
   PackageMinus,
   RefreshCw,
@@ -49,7 +53,22 @@ const SCHEDULE = {
 };
 const COUNT = { single: 'Jedan dobavljač', multiple: 'Dva ili više dobavljača' };
 const PRICE = { known: 'Cena je zabeležena', unknown: 'Bez zabeležene cene' };
+const METRIC_LABELS = {
+  active: 'Aktivni linkovi',
+  disabled: 'Isključeni linkovi',
+  unverified: 'Bez potvrde provere',
+  problems: 'Linkovi sa problemom',
+  confirmations: 'Čekaju potvrdu',
+  initial: 'Čekaju prvu proveru',
+  running: 'Provere u toku',
+  in_stock: 'Potvrđeno na stanju',
+  out_of_stock: 'Potvrđeno bez zaliha',
+  near_cycle_limit: 'Na 8 ili 9 ciklusa bez zaliha',
+  cycle_limit: 'Isključeni na 10/10',
+  recent_access: 'Greške pristupa u 2 h',
+};
 const LABELS = {
+  metric: 'Pregled',
   brandId: 'Brend',
   departmentId: 'Odeljenje',
   visibility: 'Vidljivost',
@@ -77,8 +96,11 @@ const VIEWS = [
   { label: 'Ima kod drugog', Icon: Store, values: { availability: 'other' } },
   { label: 'Bez prve provere', Icon: CalendarClock, values: { checkAge: 'never' } },
   { label: 'Treba pažnju', Icon: AlertCircle, values: { attention: 'true' } },
+  { label: 'Pred isključenjem · 8–9/10', Icon: CalendarClock, values: { metric: 'near_cycle_limit' } },
+  { label: 'Isključeni na 10/10', Icon: CirclePause, values: { metric: 'cycle_limit' } },
 ];
 const VIEW_KEYS = [
+  'metric',
   'visibility',
   'stock',
   'availability',
@@ -89,7 +111,6 @@ const VIEW_KEYS = [
   'price',
   'linkCount',
 ];
-const EXTRA_KEYS = ['status', 'checkAge', 'schedule', 'linkCount', 'price', 'attention'];
 const EMPTY = [];
 const PLURALS = new Intl.PluralRules('sr');
 const LINK_NOUN = { one: 'link', few: 'linka', other: 'linkova' };
@@ -98,6 +119,7 @@ const asOptions = (items) => Object.fromEntries((items ?? EMPTY).map((item) => [
 function LinkFilters({ criteria, facets, onFilter, onReset, search, onSearch, brands, departments }) {
   const selectedProviders = criteria.providers?.split(',') ?? EMPTY;
   const options = {
+    metric: METRIC_LABELS,
     brandId: asOptions(brands),
     departmentId: asOptions(departments),
     stock: STOCK,
@@ -129,7 +151,6 @@ function LinkFilters({ criteria, facets, onFilter, onReset, search, onSearch, br
       });
   }
   if (criteria.attention) tags.push({ value: 'Treba pažnju', clear: () => onFilter({ attention: '' }) });
-  const advancedCount = EXTRA_KEYS.filter((key) => criteria[key]).length;
   const field = (key, all) => (
     <label className="sl-field" key={key}>
       <span>{LABELS[key]}</span>
@@ -159,6 +180,12 @@ function LinkFilters({ criteria, facets, onFilter, onReset, search, onSearch, br
               <button
                 key={label}
                 type="button"
+                data-view={
+                  values.availability ||
+                  values.checkAge ||
+                  values.metric ||
+                  (values.attention ? 'attention' : undefined)
+                }
                 className="sl-view"
                 aria-pressed={active}
                 onClick={() =>
@@ -215,41 +242,44 @@ function LinkFilters({ criteria, facets, onFilter, onReset, search, onSearch, br
           ))}
         </div>
       </fieldset>
-      <div className="sl-mainfields">
-        {field('visibility', 'Svi artikli')}
-        {field('stock', 'Sva stanja')}
-        {field('availability', 'Svi povezani dobavljači')}
-      </div>
-      {criteria.availability && <p className="sl-filter-note">{AVAILABILITY_HELP[criteria.availability]}</p>}
-      <details className="sl-more">
+      <details className="sl-filter-drawer">
         <summary>
-          <SlidersHorizontal size={16} /> Dodatni filteri {advancedCount > 0 && <b>{advancedCount}</b>}
-          <ChevronDown size={16} />
+          <SlidersHorizontal size={18} /> Filteri dostupnosti i provera <ChevronDown size={16} />
         </summary>
-        <div className="sl-advanced">
-          <fieldset>
-            <legend>Provere i raspored</legend>
-            <div>
-              {field('status', 'Svi statusi')}
-              {field('checkAge', 'Bilo kada')}
-              {field('schedule', 'Svi termini')}
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Ponuda i problemi</legend>
-            <div>
-              {field('linkCount', 'Bilo koji broj')}
-              {field('price', 'Sve cene')}
-              <label className="sl-flag">
-                <input
-                  type="checkbox"
-                  checked={!!criteria.attention}
-                  onChange={(event) => onFilter({ attention: event.target.checked ? 'true' : '' })}
-                />{' '}
-                Samo linkovi kojima treba pažnja
-              </label>
-            </div>
-          </fieldset>
+        <div className="sl-mainfields">
+          {field('visibility', 'Svi artikli')}
+          {field('stock', 'Sva stanja')}
+          {field('availability', 'Svi povezani dobavljači')}
+        </div>
+        {criteria.availability && (
+          <p className="sl-filter-note">{AVAILABILITY_HELP[criteria.availability]}</p>
+        )}
+        <div className="sl-more">
+          <div className="sl-advanced">
+            <fieldset>
+              <legend>Provere i raspored</legend>
+              <div>
+                {field('status', 'Svi statusi')}
+                {field('checkAge', 'Bilo kada')}
+                {field('schedule', 'Svi termini')}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Ponuda i problemi</legend>
+              <div>
+                {field('linkCount', 'Bilo koji broj')}
+                {field('price', 'Sve cene')}
+                <label className="sl-flag">
+                  <input
+                    type="checkbox"
+                    checked={!!criteria.attention}
+                    onChange={(event) => onFilter({ attention: event.target.checked ? 'true' : '' })}
+                  />{' '}
+                  Samo linkovi kojima treba pažnja
+                </label>
+              </div>
+            </fieldset>
+          </div>
         </div>
       </details>
       {tags.length > 0 && (
@@ -276,41 +306,88 @@ function LinkFilters({ criteria, facets, onFilter, onReset, search, onSearch, br
 }
 
 function SupplierBadges({ link }) {
+  const suppliers = link.supplierLinks?.length ? link.supplierLinks : [link];
+  const available = suppliers.filter((s) => s.checksEnabled && confirmedStock(s) === 'in_stock').length;
+  const allOut = suppliers.every((s) => s.checksEnabled && confirmedStock(s) === 'out_of_stock');
   return (
-    <ul className="sl-siblings" aria-label="Stanje kod povezanih dobavljača">
-      {(link.supplierLinks ?? [link]).map((sibling) => {
-        const stock = confirmedStock(sibling);
-        const missing = (sibling.checkStatus || sibling.status) === 'missing';
-        const label = !sibling.checksEnabled
-          ? 'Provera isključena'
-          : missing
-            ? 'Stranica ne postoji'
-            : STOCK[stock] || STOCK.unknown;
-        const tone = !sibling.checksEnabled ? 'off' : missing ? 'missing' : stock || 'unknown';
-        return (
-          <li key={sibling.id}>
-            <a
-              className="sl-sibling"
-              data-tone={tone}
-              href={sibling.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`${NAMES[sibling.providerCode]} · ${label}${sibling.lastCheckedAt ? ' · ' + date(sibling.lastCheckedAt) : ''}`}
-            >
-              <span className="sl-dot" aria-hidden="true" />
-              <strong>{NAMES[sibling.providerCode]}</strong> {label}
-              <ExternalLink size={11} />
-            </a>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="sl-supply-book">
+      {suppliers.length > 1 && (
+        <strong className="sl-supply-total">
+          {available
+            ? `Na stanju kod ${available} od ${suppliers.length} dobavljača`
+            : allOut
+              ? 'Nema kod nijednog dobavljača'
+              : 'Nigde nije potvrđena zaliha'}
+        </strong>
+      )}
+      <ul className="sl-siblings" aria-label="Svi povezani dobavljači i redovni ciklusi">
+        {suppliers.map((sibling) => {
+          const stock = confirmedStock(sibling);
+          const missing = (sibling.checkStatus || sibling.status) === 'missing';
+          const disabled = !sibling.checksEnabled;
+          const cycles = sibling.outOfStockCycles ?? (sibling.id === link.id ? link.outOfStockCycles : null);
+          const autoStopped = disabled && cycles === 10;
+          const tone = disabled ? 'off' : missing ? 'missing' : stock || 'unknown';
+          const StockIcon =
+            { in_stock: Check, out_of_stock: Ban, off: CirclePause, missing: Link2Off, unknown: CircleHelp }[
+              tone
+            ] || CircleHelp;
+          const label = disabled
+            ? 'Provera isključena'
+            : missing
+              ? 'Stranica ne postoji'
+              : STOCK[stock] || STOCK.unknown;
+          return (
+            <li key={sibling.id} data-tone={tone} className="sl-supply-line">
+              <div className="sl-supply-top">
+                <a
+                  href={sibling.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Otvori ${NAMES[sibling.providerCode]} za ${link.productName}`}
+                >
+                  {NAMES[sibling.providerCode]} <ExternalLink size={13} />
+                </a>
+                <span className="sl-supply-state">
+                  <StockIcon size={15} />
+                  {label}
+                </span>
+              </div>
+              {cycles != null && (cycles > 0 || stock === 'out_of_stock') && (
+                <div className="sl-cycle" data-limit={autoStopped}>
+                  <span className="sl-cycle-track" aria-hidden="true">
+                    {Array.from({ length: 10 }, (_, i) => (
+                      <i key={i} data-full={i < cycles} />
+                    ))}
+                  </span>
+                  <span>
+                    <b>{cycles}/10</b> redovnih ciklusa bez zaliha
+                  </span>
+                </div>
+              )}
+              {autoStopped ? (
+                <small>Provera ovog linka je automatski isključena.</small>
+              ) : (
+                disabled && (
+                  <small>
+                    {sibling.disabledReason || 'Isključeno praćenje ovog linka.'}
+                    {stock ? ` Poslednje stanje: ${STOCK[stock]}.` : ''}
+                  </small>
+                )
+              )}
+              {sibling.stockConfirmationPending && !disabled && !missing && (
+                <small>Čeka novu potvrdu dobavljača.</small>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
 function LinkRow({ link, checked, onToggle, now, canWrite, busy, onOpen, onCheck, onDisable, onReactivate }) {
   const visible = link.productActive && link.productPublished;
-  const stock = confirmedStock(link);
   const status =
     link.status === 'unverified' && link.lastError
       ? 'Provera nije uspela'
@@ -343,13 +420,7 @@ function LinkRow({ link, checked, onToggle, now, canWrite, busy, onOpen, onCheck
         </span>
       </td>
       <td className="sl-stockcell">
-        <span className="sl-stock" data-tone={link.checksEnabled ? stock || 'unknown' : 'off'}>
-          <span className="sl-dot" aria-hidden="true" />
-          {!link.checksEnabled && stock ? 'Poslednje stanje · ' : ''}
-          {STOCK[stock] || STOCK.unknown}
-        </span>
         <SupplierBadges link={link} />
-        {link.outOfStockCycles > 0 && <small>Bez zaliha u {link.outOfStockCycles}/10 redovnih ciklusa</small>}
       </td>
       <td className="sl-checkcell">
         <div className="sl-deadline">
@@ -498,9 +569,14 @@ export default function SupplierLinksWorkspace({
       <header className="sl-header">
         <div className="sl-title">
           <span className="sl-emblem">
-            <Layers size={23} />
+            <PackageCheck size={30} />
           </span>
-          <h3 id="supplier-links-heading">Linkovi dobavljača</h3>
+          <div>
+            <h3 id="supplier-links-heading" tabIndex={-1}>
+              Linkovi dobavljača
+            </h3>
+            <p>Stanje, redovni ciklusi i provere artikala</p>
+          </div>
         </div>
         <button
           type="button"

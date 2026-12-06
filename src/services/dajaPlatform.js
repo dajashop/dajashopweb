@@ -828,6 +828,12 @@ export const adminCatalogApi = {
   async supplierStatistics(code = 'all', period = '24h', signal) {
     return apiRequest(`/supplier-links/providers/${encodeURIComponent(code)}/statistics`, { staff: true, query: { period }, signal });
   },
+  async supplierStockChanges(query, signal) {
+    return apiRequest('/supplier-links/stock-changes', { staff: true, query, signal });
+  },
+  async markSupplierChangesRead(ids) {
+    return apiRequest('/supplier-links/stock-changes/read', { staff: true, method: 'POST', body: { ids } });
+  },
   async supplierTimeline(signal) {
     return apiRequest('/supplier-links/timeline', { staff: true, query: { minutes: 60 }, signal });
   },
