@@ -1,4 +1,6 @@
-import AdminSkeleton, { AdminTableSkeleton } from '../../../components/AdminSkeleton.jsx';
+import AdminSkeleton from '../../../components/AdminSkeleton.jsx';
+import SupplierLinksWorkspace from './SupplierLinksWorkspace';
+import { NAMES, CODES, STATUS, date, number, hasStock } from './supplierLinkDisplay';
 import React, {
   useCallback,
   useEffect,
@@ -11,8 +13,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  ExternalLink,
-  Download,
   Clock,
   AlertTriangle,
   X,
@@ -20,79 +20,11 @@ import {
 import { visibleAdminRefresh } from '../../../services/visibleAdminRefresh';
 import { adminCatalogApi, subscribeStaffCatalogRealtime } from '../../../services/dajaPlatform';
 
-const NAMES = {
-  ekka: 'Ekka',
-  bultime: 'Bultime',
-  timezone: 'Timezone',
-  qandq: 'Stilius',
-  linkel: 'Linkel',
-  milano: 'Milano',
-};
-const CODES = Object.keys(NAMES);
-const STATUS = {
-  available: 'Dostupna stranica',
-  missing: 'Stranica ne postoji',
-  unverified: 'Nije provereno',
-  disabled: 'Isključen',
-  checking: 'Proverava se / čeka',
-  paused: 'Pauza',
-  waiting_confirmation: 'Čeka potvrdu',
-};
-const date = (value) =>
-  value
-    ? new Date(value).toLocaleString('sr-RS', { timeZone: 'Europe/Belgrade' })
-    : '—';
-const number = (value) => Number(value || 0).toLocaleString('sr-RS');
 const button =
   'inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40';
 const input =
   'rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-800';
 const panel = 'rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm';
-const confirmedStock = link => link.stockConfirmationPending || link.lastError ? null : link.stockStatus;
-const hasStock = link => confirmedStock(link) === 'in_stock';
-
-function ProductSupplierLinks({ current, suppliers }) {
-  return (
-    <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Svi dobavljači artikla">
-      {suppliers.map(link => {
-        const unavailable = confirmedStock(link) === 'out_of_stock' || link.checkStatus === 'missing' || !link.checksEnabled;
-        const stockLabel = hasStock(link) ? 'Na stanju' : confirmedStock(link) === 'out_of_stock' ? 'Nema na stanju'
-          : link.checkStatus === 'missing' ? 'Stranica ne postoji' : 'Stanje nije potvrđeno';
-        const label = link.checksEnabled ? stockLabel : `Isključen · ${stockLabel}`;
-        const tone = unavailable ? 'border-red-200 bg-red-50 text-red-800'
-          : hasStock(link) ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          : 'border-amber-200 bg-amber-50 text-amber-900';
-        return (
-          <li key={link.id}>
-            <a href={link.url} target="_blank" rel="noopener noreferrer"
-              aria-current={link.id === current.id ? 'true' : undefined}
-              title={link.lastCheckedAt ? `Poslednja provera: ${date(link.lastCheckedAt)}` : undefined}
-              className={`inline-flex flex-wrap items-center gap-x-1.5 rounded-md border px-2 py-1 hover:underline ${tone}`}>
-              <span className="font-semibold">{NAMES[link.providerCode]}</span>
-              <span>{label}</span>
-              <ExternalLink size={11} aria-hidden="true" />
-            </a>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function countdown(value, now) {
-  if (!value) return '—';
-  const delta = Date.parse(value) - now;
-  if (!Number.isFinite(delta)) return '—';
-  if (delta <= 0) return 'Na čekanju';
-  const sec = Math.ceil(delta / 1000);
-  return sec >= 86400
-    ? `${Math.floor(sec / 86400)}d`
-    : sec >= 3600
-      ? `${Math.floor(sec / 3600)}h`
-      : sec >= 60
-        ? `${Math.floor(sec / 60)}m`
-        : `${sec}s`;
-}
 function ProviderSelect({ value, onChange, all = true, codes = CODES }) {
   return (
     <select
@@ -316,27 +248,18 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     [links, setLinks] = useState({ items: [], total: 0 }),
     [statistics, setStatistics] = useState({ items: [], health: {} }),
     [timeline, setTimeline] = useState({ items: [] });
-  const hasFilterOption = (key, value, selected) =>
-    value === selected || !links.facets || links.facets[key].includes(value);
-  const [provider, setProvider] = useState('all'),
-    [status, setStatus] = useState(''),
-    [search, setSearch] = useState(''),
-    [searchValue, setSearchValue] = useState(''),
-    [attention, setAttention] = useState(false),
-    [brandId, setBrandId] = useState(''),
-    [departmentId, setDepartmentId] = useState(''),
-    [stock, setStock] = useState(''),
-    [visibility, setVisibility] = useState(''),
-    [alternative, setAlternative] = useState(false),
-    [sort, setSort] = useState('next'),
-    [direction, setDirection] = useState('asc'),
-    [page, setPage] = useState(1),
-    [period, setPeriod] = useState('24h');
+  const [provider, setProvider] = useState('all');
+  const [period, setPeriod] = useState('24h');
+  const [criteria, setCriteria] = useState({});
+  const [searchValue, setSearchValue] = useState('');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('next');
+  const [direction, setDirection] = useState('asc');
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState([]),
     [busy, setBusy] = useState(''),
     [message, setMessage] = useState(''),
     [error, setError] = useState(''),
-    [loaded, setLoaded] = useState(false),
     [now, setNow] = useState(Date.now());
   const [pause, setPause] = useState(null),
     [pauseMode, setPauseMode] = useState('schedule'),
@@ -344,34 +267,42 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     [until, setUntil] = useState(''),
     [reason, setReason] = useState(''),
     [disableIds, setDisableIds] = useState(null);
-  const serial = useRef(0);
   const [ready, setReady] = useState({ providers: false, links: false, statistics: false, timeline: false });
   const [loadErrors, setLoadErrors] = useState({});
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchValue), 300);
+    const timer = setTimeout(() => setSearch(searchValue.trim()), 300);
     return () => clearTimeout(timer);
   }, [searchValue]);
-  const filters = useMemo(
-    () => ({
-      ...(provider === 'all' ? {} : { provider }),
-      ...(status ? { status } : {}),
-      ...(search ? { search } : {}),
-      ...(brandId ? { brandId } : {}),
-      ...(departmentId ? { departmentId } : {}),
-      ...(stock ? { stock } : {}),
-      ...(visibility ? { visibility } : {}),
-      alternative: String(alternative),
-      attention: String(attention),
-      sort,
-      direction,
-      page,
-    }),
-    [provider, status, search, brandId, departmentId, stock, visibility, alternative, attention, sort, direction, page],
-  );
-  useEffect(() => {
+  const filters = useMemo(() => ({
+    ...criteria,
+    ...(search ? { search } : {}),
+    sort, direction, page,
+  }), [criteria, search, sort, direction, page]);
+  const filterKey = JSON.stringify(filters);
+  const updateCriteria = (changes) => {
+    setCriteria(current => {
+      const next = { ...current, ...changes };
+      return Object.fromEntries(Object.entries(next).filter(([, value]) => Boolean(value)));
+    });
     setPage(1);
     setSelected([]);
-  }, [provider, status, search, brandId, departmentId, stock, visibility, alternative, attention, sort, direction]);
+  };
+  const resetFilters = () => {
+    setCriteria({});
+    setSearchValue('');
+    setSearch('');
+    setPage(1);
+    setSelected([]);
+  };
+  const changeSearch = (value) => {
+    setSearchValue(value);
+    setPage(1);
+    setSelected([]);
+  };
+  const changePage = (value) => {
+    setPage(value);
+    setSelected([]);
+  };
   const loadController = useRef(null);
   const refreshPending = useRef(true);
   const snapshots = useRef({});
@@ -382,37 +313,45 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     const controller = new AbortController();
     loadController.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 25_000);
-    const request = ++serial.current;
     const versions = await adminCatalogApi.supplierVersions(controller.signal).catch(() => null);
     const receive = async (key, read, apply) => {
-      if (document.hidden || request !== serial.current) { refreshPending.current = true; return; }
+      if (loadController.current !== controller) return;
+      if (document.hidden) { refreshPending.current = true; return; }
       if (controller.signal.aborted) {
         setLoadErrors(current => ({...current,[key]: 'Učitavanje je trajalo predugo. Pokušaj ponovo.'}));
         return;
       }
-      const stamp = versions && JSON.stringify([versions[key],key === 'links' ? filters : key === 'statistics' ? [provider,period] : null]);
+      const relativeTime = ['last_day', 'older_week'].includes(filters.checkAge) || ['overdue', 'next_day'].includes(filters.schedule);
+      const stamp = versions && JSON.stringify([versions[key], key === 'links'
+        ? [filters, relativeTime ? Math.floor(Date.now() / 60000) : null]
+        : key === 'statistics' ? [provider, period] : null]);
       if (!force && stamp && snapshots.current[key] === stamp) return;
       try {
         const value = await read();
-        if (request !== serial.current) return;
+        if (loadController.current !== controller) return;
         apply(value);
         snapshots.current[key] = stamp;
         setReady(current => ({ ...current, [key]: true }));
         setLoadErrors(current => ({ ...current, [key]: '' }));
       } catch (error) {
-        if (request === serial.current) delete snapshots.current[key];
-        if (request === serial.current) setLoadErrors(current => ({ ...current, [key]: error.message || 'Podaci nisu dostupni.' }));
+        if (loadController.current !== controller) return;
+        delete snapshots.current[key];
+        setLoadErrors(current => ({ ...current, [key]: error.message || 'Podaci nisu dostupni.' }));
       }
     };
     try {
       await Promise.allSettled([
         receive('providers', () => adminCatalogApi.supplierProviders(controller.signal), value => setProviders(value.items)),
         receive('links', () => adminCatalogApi.supplierLinks(filters, false, controller.signal), value => {
-          setLinks(value);
-          setLoaded(true);
-          if (filters.status && value.facets && !value.facets.status.includes(filters.status)) {
-            setStatus(current => current === filters.status ? '' : current);
+          const lastPage = Math.max(1, Math.ceil(value.total / 50));
+          if (filters.page > lastPage) {
+            setPage(lastPage);
+            setSelected([]);
+            return;
           }
+          setLinks({ ...value, filterKey });
+          setSelected(ids => ids.some(id => !value.items.some(link => link.id === id))
+            ? ids.filter(id => value.items.some(link => link.id === id)) : ids);
         }),
         receive('statistics', () => adminCatalogApi.supplierStatistics(provider, period, controller.signal), setStatistics),
         receive('timeline', () => adminCatalogApi.supplierTimeline(controller.signal), setTimeline),
@@ -421,7 +360,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
       window.clearTimeout(timeout);
       if (loadController.current === controller) loadController.current = null;
     }
-  }, [filters, provider, period]);
+  }, [filters, filterKey, provider, period]);
   useEffect(() => {
     const batch = visibleAdminRefresh(async () => {
       if (!refreshPending.current) return;
@@ -432,14 +371,15 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
       refreshPending.current = true;
       batch.schedule(delay);
     }
+    invalidate(0);
     const stop = subscribeStaffCatalogRealtime(event => {
       if (['supplier.state.updated','supplier.queue.updated','admin.catalog.updated','admin.lookup.updated'].includes(event?.event)) invalidate();
     }, undefined, reason => { if (reason === 'connect') invalidate(0); });
     return () => {
       batch.stop();
       stop();
-      ++serial.current;
       loadController.current?.abort();
+      loadController.current = null;
     };
   }, [load]);
   useEffect(() => {
@@ -447,6 +387,8 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     return () => clearInterval(timer);
   }, []);
   const actionInFlight = useRef(false);
+  const latestLoad = useRef(load);
+  useEffect(() => { latestLoad.current = load; }, [load]);
   const run = async (key, fn) => {
     if (actionInFlight.current) return;
     actionInFlight.current = true;
@@ -455,7 +397,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     setMessage('');
     try {
       await fn();
-      await load();
+      await latestLoad.current();
       window.dispatchEvent(new Event('daja:supplier-refresh'));
     } catch (e) {
       setError(e.message || 'Akcija nije uspela.');
@@ -592,14 +534,6 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
     );
     return a;
   }, {});
-  const toggle = (id) =>
-    setSelected((old) =>
-      old.includes(id)
-        ? old.filter((x) => x !== id)
-        : old.length < 50
-          ? [...old, id]
-          : old,
-    );
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -666,7 +600,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
           {message}
         </p>
       )}
-      {Object.entries(loadErrors).filter(([, message]) => message).map(([key, message]) => <p key={key} role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">{{ providers: 'Dobavljači', links: 'Linkovi', statistics: 'Statistika', timeline: 'Raspored' }[key]}: {message} <button onClick={() => void load()}>Pokušaj ponovo</button></p>)}
+      {Object.entries(loadErrors).filter(([key, message]) => key !== 'links' && message).map(([key, message]) => <p key={key} role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">{{ providers: 'Dobavljači', statistics: 'Statistika', timeline: 'Raspored' }[key]}: {message} <button onClick={() => void load()}>Pokušaj ponovo</button></p>)}
       {!ready.providers ? (!loadErrors.providers && <AdminSkeleton rows={5} cards />) : <>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         <Stat label="Aktivni linkovi firme" value={number(totals.active)} />
@@ -855,7 +789,7 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-bold">Statistika provera</h3>
           <div className="flex gap-2">
-            <ProviderSelect value={provider} onChange={setProvider} codes={CODES.filter(code => hasFilterOption('provider', code, provider))} />
+            <ProviderSelect value={provider} onChange={setProvider} />
             <select
               className={input}
               value={period}
@@ -909,384 +843,21 @@ export default function SupplierQueuePanel({ canWrite, canChangeVisibility, onOp
         </details>
         </>}
       </section>
-      <section className={panel}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-lg font-bold">Linkovi dobavljača</h3>
-          <button
-            className={button}
-            disabled={!!busy}
-            onClick={() => void exportCsv()}
-          >
-            <Download size={14} />
-            Izvezi CSV
-          </button>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <input
-            className={`${input} min-w-52 flex-1`}
-            aria-label="Pretraga linkova"
-            placeholder="Pretraži artikal ili URL…"
-            value={searchValue}
-            onChange={(e) => setSearchValue(e.target.value)}
-          />
-          <ProviderSelect value={provider} onChange={setProvider} codes={CODES.filter(code => hasFilterOption('provider', code, provider))} />
-          <select aria-label="Brend" className={input} value={brandId} onChange={event => setBrandId(event.target.value)}>
-            <option value="">Svi brendovi</option>
-            {brands.filter(brand => hasFilterOption('brandId', brand.id, brandId))
-              .map(brand => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-          </select>
-          <select aria-label="Odeljenje" className={input} value={departmentId} onChange={event => setDepartmentId(event.target.value)}>
-            <option value="">Sva odeljenja</option>
-            {departments.filter(department => hasFilterOption('departmentId', department.id, departmentId))
-              .map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-          </select>
-          <select aria-label="Stanje zaliha" className={input} value={stock} onChange={event => setStock(event.target.value)}>
-            <option value="">Sva stanja zaliha</option>
-            {hasFilterOption('stock', 'in_stock', stock) && <option value="in_stock">Na stanju</option>}
-            {hasFilterOption('stock', 'out_of_stock', stock) && <option value="out_of_stock">Nema na stanju</option>}
-            {hasFilterOption('stock', 'unknown', stock) && <option value="unknown">Stanje nije potvrđeno</option>}
-          </select>
-          <select aria-label="Vidljivost na sajtu" className={input} value={visibility} onChange={event => setVisibility(event.target.value)}>
-            <option value="">Svi statusi vidljivosti</option>
-            {hasFilterOption('visibility', 'visible', visibility) && <option value="visible">Vidljiv na sajtu</option>}
-            {hasFilterOption('visibility', 'hidden', visibility) && <option value="hidden">Sakriven sa sajta</option>}
-          </select>
-          <select
-            className={input}
-            aria-label="Status provere"
-            value={hasFilterOption('status', status) ? status : ''}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="">Svi statusi</option>
-            {Object.entries(STATUS).filter(([key]) => hasFilterOption('status', key)).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={attention}
-              onChange={(e) => setAttention(e.target.checked)}
-            />
-            Treba pažnju
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={alternative} onChange={event => setAlternative(event.target.checked)} />
-            Ima kod drugog dobavljača
-          </label>
-          <select
-            aria-label="Sortiranje"
-            className={input}
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-          >
-            <option value="next">Naredna provera</option>
-            <option value="last">Poslednja provera</option>
-            <option value="number">Broj u redu</option>
-            <option value="name">Naziv artikla</option>
-          </select>
-          <button
-            className={button}
-            onClick={() =>
-              setDirection((old) => (old === 'asc' ? 'desc' : 'asc'))
-            }
-          >
-            {direction === 'asc' ? 'Rastuće ↑' : 'Opadajuće ↓'}
-          </button>
-        </div>
-        {canWrite && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="mr-2 text-xs text-neutral-500">
-              Izabrano {selected.length}/50
-            </span>
-            <button
-              className={button}
-              disabled={!!busy || !selected.length}
-              onClick={() => void act('check', selected, true)}
-            >
-              Proveri izabrane
-            </button>
-            <button
-              className={button}
-              disabled={!!busy || !selected.length}
-              onClick={() => {
-                setReason('');
-                setDisableIds(selected);
-              }}
-            >
-              Isključi izabrane
-            </button>
-            <button
-              className={button}
-              disabled={!!busy || !selected.length}
-              onClick={() => void act('reactivate', selected)}
-            >
-              Vrati izabrane
-            </button>
-            {canChangeVisibility && (
-              <>
-                <button
-                  className={button}
-                  disabled={!!busy || !selected.length}
-                  onClick={() => void setSelectedProductVisibility(false)}
-                >
-                  Sakrij sa sajta
-                </button>
-                <button
-                  className={button}
-                  disabled={!!busy || !selected.length}
-                  onClick={() => void setSelectedProductVisibility(true)}
-                >
-                  Prikaži na sajtu
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-left text-xs">
-            <thead className="border-b bg-neutral-50 text-neutral-500">
-              <tr>
-                {canWrite && (
-                  <th className="p-3">
-                    <input
-                      aria-label="Izaberi ovu stranu"
-                      type="checkbox"
-                      checked={
-                        links.items.length > 0 &&
-                        links.items.every((l) => selected.includes(l.id))
-                      }
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked ? links.items.map((l) => l.id) : [],
-                        )
-                      }
-                    />
-                  </th>
-                )}
-                <th className="p-3">ARTIKAL I SVI DOBAVLJAČI</th>
-                <th className="p-3">STANJE</th>
-                <th className="p-3">PROVERE</th>
-                <th className="p-3">PROBLEM / PAUZA</th>
-                <th className="p-3">AKCIJE</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!ready.links && !loadErrors.links && <AdminTableSkeleton columns={canWrite ? 6 : 5} />}
-              {links.items.map((link) => (
-                <tr
-                  key={link.id}
-                  className="border-b border-neutral-100 align-top"
-                >
-                  {canWrite && (
-                    <td className="p-3">
-                      <input
-                        aria-label={`Izaberi ${link.productName}, ${NAMES[link.providerCode]}`}
-                        type="checkbox"
-                        checked={selected.includes(link.id)}
-                        onChange={() => toggle(link.id)}
-                      />
-                    </td>
-                  )}
-                  <td className="max-w-64 p-3">
-                    <button
-                      className="text-left font-semibold hover:underline"
-                      onClick={() =>
-                        void run('open', async () =>
-                          onOpenProduct(
-                            await adminCatalogApi.getProduct(link.productId),
-                          ),
-                        )
-                      }
-                    >
-                      {link.productName}
-                    </button>
-                    <p className="mt-1 text-neutral-600">
-                      Red za{' '}
-                      {NAMES[link.providerCode]}{' '}
-                      {link.queuePosition ? `#${link.queuePosition}` : ''}
-                    </p>
-                    <p
-                      className={`mt-1 text-xs font-semibold ${
-                        link.productActive && link.productPublished
-                          ? 'text-emerald-700'
-                          : 'text-red-600'
-                      }`}
-                    >
-                      {link.productActive && link.productPublished
-                        ? 'Vidljiv na sajtu'
-                        : 'Sakriven na sajtu'}
-                    </p>
-                    <ProductSupplierLinks current={link} suppliers={link.supplierLinks ?? [link]} />
-                  </td>
-                  <td className="p-3">
-                    <span
-                      className={
-                        ['disabled', 'missing'].includes(link.status) || confirmedStock(link) === 'out_of_stock'
-                          ? 'text-red-700'
-                          : hasStock(link) ? 'text-emerald-700' : 'text-amber-700'
-                      }
-                    >
-                      {link.status === 'unverified' && link.lastError
-                        ? 'Provera nije uspela'
-                        : STATUS[link.status] || link.status}
-                    </span>
-                    <p className="mt-1 text-neutral-500">
-                      {hasStock(link)
-                        ? 'Na stanju'
-                        : confirmedStock(link) === 'out_of_stock'
-                          ? 'Nema na stanju'
-                          : 'Stanje zaliha nepoznato'}
-                    </p>
-                    {link.outOfStockCycles > 0 && (
-                      <p className="mt-1 font-semibold text-red-700">
-                        Bez zaliha u {link.outOfStockCycles}/10 redovnih ciklusa
-                      </p>
-                    )}
-                    {link.manualRequestedAt && (
-                      <p className="mt-1 text-blue-700">
-                        {link.providerCode === 'linkel'
-                          ? 'Čeka da DAJA računar preuzme proveru'
-                          : 'Vanredna provera čeka'}
-                      </p>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap p-3 text-neutral-500">
-                    <p>Poslednji pokušaj: {date(link.lastCheckedAt)}</p>
-                    {link.lastGoodResult?.stockCheckedAt
-                      ? <p className="mt-1">Stanje potvrđeno: {date(link.lastGoodResult.stockCheckedAt)}</p>
-                      : <p className="mt-1">Datum potvrde nije zabeležen</p>}
-                    <p title={date(link.nextCheckAt)} className="mt-1">
-                      Naredna: {countdown(link.nextCheckAt, now)}
-                    </p>
-                    {link.providerCode === 'linkel' && link.checksEnabled && link.nextRegularAt && (
-                      <p className="mt-1">Redovni termin: {date(link.nextRegularAt)}</p>
-                    )}
-                    {link.confirmationDueAt && (
-                      <p className="mt-1 text-amber-700">
-                        Potvrda: {date(link.confirmationDueAt)}
-                      </p>
-                    )}
-                  </td>
-                  <td className="max-w-60 p-3 text-neutral-500">
-                    {link.disabledReason ||
-                      link.lastError ||
-                      link.firstProblemReason ||
-                      '—'}
-                    {link.firstProblemAt && (
-                      <p className="mt-1">
-                        Prvi problem: {date(link.firstProblemAt)}
-                      </p>
-                    )}
-                    {link.manualPaused && (
-                      <p className="mt-1 text-amber-700">
-                        Ručna pauza:{' '}
-                        {link.manualPauseMode === 'all'
-                          ? 'sve provere'
-                          : 'raspored'}
-                      </p>
-                    )}
-                    {link.pauseReason && (
-                      <p className="mt-1 text-amber-700">{link.pauseReason}</p>
-                    )}
-                  </td>
-                  <td className="p-3">
-                    <div className="flex max-w-44 flex-wrap gap-1">
-                      <a
-                        className={button}
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Otvori stranicu"
-                      >
-                        <ExternalLink size={12} />
-                      </a>
-                      <button
-                        className={button}
-                        disabled={!!busy}
-                        onClick={() =>
-                          void run('open', async () =>
-                            onOpenProduct(
-                              await adminCatalogApi.getProduct(link.productId),
-                            ),
-                          )
-                        }
-                      >
-                        Artikal
-                      </button>
-                      {canWrite &&
-                        (link.checksEnabled ? (
-                          <>
-                            <button
-                              className={button}
-                              disabled={!!busy || link.status === 'checking'}
-                              onClick={() => void act('check', [link.id])}
-                            >
-                              Proveri sada
-                            </button>
-                            <button
-                              className={button}
-                              disabled={!!busy}
-                              onClick={() => {
-                                setReason('');
-                                setDisableIds([link.id]);
-                              }}
-                            >
-                              Isključi
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            className={button}
-                            disabled={!!busy}
-                            onClick={() => void act('reactivate', [link.id])}
-                          >
-                            Vrati u proveru
-                          </button>
-                        ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {loaded && !links.items.length && (
-            <p className="p-8 text-center text-sm text-neutral-500">
-              Nema linkova za izabrane filtere.
-            </p>
-          )}
-        </div>
-        <div className="mt-4 flex items-center justify-between text-xs text-neutral-500">
-          <span>
-            {number(links.total)} linkova · strana {page} /{' '}
-            {Math.max(1, Math.ceil((links.total || 0) / 50))}
-          </span>
-          <div className="flex gap-2">
-            <button
-              className={button}
-              disabled={page <= 1}
-              onClick={() => {
-                setSelected([]);
-                setPage(page - 1);
-              }}
-            >
-              Prethodna
-            </button>
-            <button
-              className={button}
-              disabled={page * 50 >= links.total}
-              onClick={() => {
-                setSelected([]);
-                setPage(page + 1);
-              }}
-            >
-              Sledeća
-            </button>
-          </div>
-        </div>
-      </section>
+      <SupplierLinksWorkspace
+        links={links} current={links.filterKey === filterKey && searchValue.trim() === search}
+        loadError={loadErrors.links} onRetry={() => load()} criteria={criteria} onFilter={updateCriteria} onReset={resetFilters}
+        search={searchValue} onSearch={changeSearch} brands={brands} departments={departments}
+        sort={sort} direction={direction} page={page} onPage={changePage}
+        onSort={value => { setSort(value); changePage(1); }}
+        onDirection={() => { setDirection(value => value === 'asc' ? 'desc' : 'asc'); changePage(1); }}
+        selected={selected} onSelect={setSelected} busy={!!busy} now={now}
+        canWrite={canWrite} canChangeVisibility={canChangeVisibility}
+        onExport={exportCsv} onCheck={(ids, bulk) => act('check', ids, bulk)}
+        onReactivate={ids => act('reactivate', ids)}
+        onDisable={ids => { setReason(''); setDisableIds(ids); }}
+        onVisibility={setSelectedProductVisibility}
+        onOpen={id => run('open', async () => onOpenProduct(await adminCatalogApi.getProduct(id)))}
+      />
       <section className={panel}>
         <h3 className="flex items-center gap-2 text-lg font-bold">
           <Clock size={18} />
