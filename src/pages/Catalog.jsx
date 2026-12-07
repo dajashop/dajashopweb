@@ -404,7 +404,11 @@ export default function Catalog({ department = 'satovi', seo }) {
             </p>}
         summary={<>
                 {translateText(listing.displayingPrevious ? (err ? 'Novi rezultati trenutno nisu dostupni' : 'Učitavanje novih rezultata…') : listing.data ? `Ukupno ${totalCount} proizvoda` : 'Učitavanje proizvoda…')}
-                {listing.updating && <span className="ml-2 inline-flex items-center gap-1 text-neutral-500" role="status"><Loader2 size={14} className="animate-spin" />{translateText(" Osvežavanje…")}</span>}
+                {listing.updating && (
+                  <span className="max-md:sr-only md:ml-2 md:inline-flex items-center gap-1 text-neutral-500" role="status">
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />{translateText(" Osvežavanje…")}
+                  </span>
+                )}
                 {hiddenCount != null && !listing.data.staffUnavailable && (
                   <span className="ml-2 text-neutral-500">{translateText("· Sakriveno ")}{translateText(hiddenCount)}
                   </span>

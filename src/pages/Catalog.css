@@ -272,7 +272,9 @@
   }
 
   .catalog__showing {
+    min-width: 0;
     font-size: 12px;
+    white-space: normal;
   }
 
   .catalog__top-actions {
