@@ -135,3 +135,22 @@
     padding: 14px 0;
   }
 }
+
+.product-features--technologies .features-heading {
+  margin-bottom: 6px;
+}
+
+.product-features--technologies .feature-row {
+  padding-block: 8px;
+}
+
+.product-features--technologies .feature-title {
+  font-size: 1.0625rem;
+  line-height: 1.25;
+  margin-bottom: 2px;
+}
+
+.product-features--technologies .feature-subtitle {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}

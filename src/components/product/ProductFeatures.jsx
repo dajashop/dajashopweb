@@ -19,9 +19,10 @@ const ProductFeatures = ({ product }) => {
 
   if (validFeatures.length === 0) return null;
 
+  const showTechnologies = product.id === EDIFICE_ECB_2300D_2AEF_ID;
   return (
-    <div className="product-features">
-      <h2 className="features-heading">{translateText(product.id === EDIFICE_ECB_2300D_2AEF_ID ? "Tehnologije" : "Napredne Funkcije")}</h2>
+    <div className={showTechnologies ? "product-features product-features--technologies" : "product-features"}>
+      <h2 className="features-heading">{translateText(showTechnologies ? "Tehnologije" : "Napredne Funkcije")}</h2>
 
       <div className="features-list">
         {validFeatures.map((feature, index) => (
