@@ -42,7 +42,7 @@ export default function ProductSpecs({ product, embedded = false, groups = produ
                         {functionIndex != null && onShowFunction ? (
                           <button type="button" className="product-specifications__function" onClick={() => onShowFunction(functionIndex)}
                             aria-label={translateText('Pogledaj više o funkciji {name}', { name: translateText(label) })}>
-                            {translateText('Pogledaj više')} <ArrowRight size={14} aria-hidden="true" />
+                            {translateText('Pogledaj više')} <ArrowRight size={12} strokeWidth={1.5} aria-hidden="true" />
                           </button>
                         ) : translateText(value)}
                         {note && <small className="product-specifications__note">{translateText(note)}</small>}
@@ -51,7 +51,7 @@ export default function ProductSpecs({ product, embedded = false, groups = produ
                   </dl>
                   {entries.length < group.entries.length && (
                     <button type="button" className="product-specifications__function product-specifications__all-functions" onClick={() => onShowFunction()}>
-                      {translateText('Pogledaj sve')} <ArrowRight size={16} aria-hidden="true" />
+                      {translateText('Pogledaj sve')} <ArrowRight size={13} strokeWidth={1.5} aria-hidden="true" />
                     </button>
                   )}
                 </section>

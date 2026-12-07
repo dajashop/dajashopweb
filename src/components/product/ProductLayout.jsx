@@ -25,12 +25,8 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
     const row = Array.from(layout.current.querySelectorAll(selector)).find(element => element.getClientRects().length > 0);
     if (!row) return;
     row.focus({ preventScroll: true });
-    const { top, bottom } = row.getBoundingClientRect();
-    const headerClearance = parseFloat(getComputedStyle(row).scrollMarginTop) || 0;
-    if (top < headerClearance || bottom > window.innerHeight) {
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      row.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center', inline: 'nearest' });
-    }
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center', inline: 'nearest' });
   }
 
   return (
