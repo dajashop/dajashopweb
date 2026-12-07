@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import ProductFeatures from './ProductFeatures.jsx';
 import ProductSpecs from './ProductSpecs.jsx';
@@ -8,10 +8,36 @@ import { visibleProductFeatures } from '../../utils/catalogPresentation.js';
 import { casioWatchDetails } from '../../utils/casioWatchDetails.js';
 import '../../pages/Product.css';
 
+function highlightAfterScroll(row) {
+  let timer;
+  function stopWaiting() {
+    window.clearTimeout(timer);
+    window.removeEventListener('scroll', schedule);
+  }
+  function schedule() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      stopWaiting();
+      if (document.activeElement === row) row.dataset.functionHighlight = '';
+    }, 120);
+  }
+  window.addEventListener('scroll', schedule, { passive: true });
+  schedule();
+  return () => {
+    stopWaiting();
+    delete row.dataset.functionHighlight;
+  };
+}
+
 export default function ProductLayout({ product, gallery, reviews, children, loading = false }) {
   const layout = useRef(null);
+  const clearHighlight = useRef(null);
   const [selection, setSelection] = useState(null);
   const productKey = product.id || product.slug;
+  useEffect(() => () => {
+    clearHighlight.current?.();
+    clearHighlight.current = null;
+  }, [productKey]);
   const selectedTab = selection && selection.productKey === productKey ? selection.tab : 'desc';
   const setActiveTab = tab => setSelection({ productKey, tab });
   const casio = casioWatchDetails(product);
@@ -20,6 +46,7 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
     selectedTab={selectedTab} setActiveTab={setActiveTab} onShowFunctions={() => showFunction()} />;
 
   function showFunction(index) {
+    clearHighlight.current?.();
     flushSync(() => setActiveTab('functions'));
     const tab = Array.from(layout.current.querySelectorAll('[data-functions-tab]')).find(element => element.getClientRects().length > 0);
     const panel = tab?.closest('.product-tabs-container');
@@ -41,6 +68,7 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
     }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: window.scrollY + scrollBy, behavior: reduceMotion ? 'instant' : 'smooth' });
+    clearHighlight.current = selected ? highlightAfterScroll(selected) : null;
   }
 
   return (
