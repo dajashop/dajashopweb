@@ -8,12 +8,13 @@ import { visibleProductFeatures } from '../../utils/catalogPresentation.js';
 import { casioWatchDetails } from '../../utils/casioWatchDetails.js';
 import '../../pages/Product.css';
 
-function highlightAfterScroll(list) {
+function highlightOnApproach(list, targetTop) {
+  const distance = Math.abs(targetTop - window.scrollY);
+  const lead = Math.max(1, Math.min(96, distance * 0.15));
   let timer;
   function stopWaiting() {
     window.clearTimeout(timer);
-    document.removeEventListener('scroll', schedule);
-    document.removeEventListener('scrollend', highlight);
+    document.removeEventListener('scroll', checkPosition);
   }
   function clearHighlight() {
     stopWaiting();
@@ -25,14 +26,17 @@ function highlightAfterScroll(list) {
     list.dataset.functionHighlight = '';
     timer = window.setTimeout(clearHighlight, 2000);
   }
-  function schedule() {
+  function checkPosition() {
     window.clearTimeout(timer);
-    timer = window.setTimeout(highlight, 180);
+    if (Math.abs(targetTop - window.scrollY) <= lead) {
+      highlight();
+    } else {
+      // An interrupted scroll should not trigger a fade on a later, unrelated visit.
+      timer = window.setTimeout(stopWaiting, 500);
+    }
   }
-  document.addEventListener('scroll', schedule, { passive: true });
-  document.addEventListener('scrollend', highlight);
-  // Also handle browsers without scrollend and links whose destination is already in place.
-  schedule();
+  document.addEventListener('scroll', checkPosition, { passive: true });
+  checkPosition();
   return clearHighlight;
 }
 
@@ -78,8 +82,11 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
       scrollBy = Math.max(scrollBy, top + height / 2 - viewportHeight / 2);
     }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    clearHighlight.current = highlightAfterScroll(list);
-    window.scrollTo({ top: window.scrollY + scrollBy, behavior: reduceMotion ? 'instant' : 'smooth' });
+    const scrollRoot = document.scrollingElement || document.documentElement;
+    const maxTop = scrollRoot.scrollHeight - scrollRoot.clientHeight;
+    const targetTop = Math.max(0, Math.min(maxTop, window.scrollY + scrollBy));
+    clearHighlight.current = highlightOnApproach(list, targetTop);
+    window.scrollTo({ top: targetTop, behavior: reduceMotion ? 'instant' : 'smooth' });
   }
 
   return (
