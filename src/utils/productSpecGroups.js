@@ -1,6 +1,6 @@
 import { normalizedCatalogGender } from './catalogFilters.js';
 import { batteryGroups, batteryLabels } from './batteryCatalog.js';
-import { formatProductSpecLabel, visibleProductSpecs } from './catalogPresentation.js';
+import { EDIFICE_ECB_2300D_2AEF_ID, formatProductSpecLabel, visibleProductFeatures, visibleProductSpecs } from './catalogPresentation.js';
 import { eyewearDisplayValue, eyewearSpecLabels, isEyewearDepartment } from './eyewearCatalog.js';
 
 const normalizeKey = (key) => String(key).trim().toLowerCase().normalize('NFD')
@@ -93,4 +93,41 @@ export function productSpecGroups(product) {
 
   groups.forEach((group) => group.entries.sort((a, b) => group.keys.indexOf(a.normalized) - group.keys.indexOf(b.normalized)));
   return [...groups, other].filter((group) => group.entries.length);
+}
+
+// On this Edifice, the technology cards explain these catalog attributes.
+const edificeTechnologyTitles = new Map([
+  ['datum', 'Automatski kalendar'],
+  ['dan_u_nedelji', 'Dan u nedelji na šest jezika'],
+  ['stoperica', 'Štoperica i vremena krugova'],
+  ['alarm', 'Pet dnevnih alarma i satni signal'],
+  ['satni_zvucni_signal', 'Pet dnevnih alarma i satni signal'],
+  ['tajmer', 'Tajmer do 60 minuta'],
+  ['svetsko_vreme', 'Svetsko vreme'],
+  ['dvojno_vreme', 'Svetsko vreme'],
+  ['12_24_casovni_format', 'Prikaz vremena u formatu 12 ili 24 sata'],
+  ['osvetljenje_displeja', 'Super Illuminator – dvostruko LED osvetljenje'],
+  ['luminescencija', 'Neobrite – svetleći premaz'],
+  ['tip_mehanizma', 'Tough Solar'],
+  ['rezerva_snage', 'Tough Solar'],
+]);
+
+export function storefrontSpecGroups(product) {
+  const groups = productSpecGroups(product);
+  if (product?.id !== EDIFICE_ECB_2300D_2AEF_ID) return groups;
+
+  const cards = new Map(visibleProductFeatures(product.features).map(card => [String(card.title).trim(), card]));
+  function coveredByCard({ normalized, value }) {
+    const card = cards.get(edificeTechnologyTitles.get(normalized));
+    if (!card) return false;
+    if (normalized === 'rezerva_snage') return String(card.subtitle || '').includes(value);
+    if (normalized === 'tip_mehanizma') return value === 'Solarni';
+    if (normalized === 'luminescencija') return value === 'Neobrite';
+    return value === 'Da';
+  }
+
+  return groups.map(group => ({
+    ...group,
+    entries: group.entries.filter(entry => !coveredByCard(entry)),
+  })).filter(group => group.entries.length);
 }

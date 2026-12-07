@@ -1,7 +1,7 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
 import React from 'react';
 import { Clock3, Glasses, Info, Palette, Ruler, Settings2, ShieldCheck, Watch } from 'lucide-react';
-import { productSpecGroups } from '../../utils/productSpecGroups.js';
+import { storefrontSpecGroups } from '../../utils/productSpecGroups.js';
 import './ProductSpecs.css';
 
 const groupIcons = {
@@ -13,7 +13,7 @@ const groupIcons = {
 export default function ProductSpecs({ product, embedded = false }) {
   const { t: translateText } = useStorefront();
 
-  const groups = productSpecGroups(product);
+  const groups = storefrontSpecGroups(product);
   if (!groups.length) return embedded ? <p className="empty-text">{translateText("Nema specifikacija.")}</p> : null;
   const columns = [[], []];
   groups.forEach((group, index) => columns[index % 2].push({ group, index }));

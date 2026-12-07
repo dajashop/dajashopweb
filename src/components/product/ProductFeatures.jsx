@@ -1,7 +1,7 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
 import React from 'react';
 import './ProductFeatures.css';
-import { visibleProductFeatures } from '../../utils/catalogPresentation.js';
+import { EDIFICE_ECB_2300D_2AEF_ID, visibleProductFeatures } from '../../utils/catalogPresentation.js';
 
 const ProductFeatures = ({ product }) => {
   const { t: translateText } = useStorefront();
@@ -21,7 +21,7 @@ const ProductFeatures = ({ product }) => {
 
   return (
     <div className="product-features">
-      <h2 className="features-heading">{translateText("Napredne Funkcije")}</h2>
+      <h2 className="features-heading">{translateText(product.id === EDIFICE_ECB_2300D_2AEF_ID ? "Tehnologije" : "Napredne Funkcije")}</h2>
 
       <div className="features-list">
         {validFeatures.map((feature, index) => (

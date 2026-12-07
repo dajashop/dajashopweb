@@ -1,5 +1,7 @@
 import { eyewearSpecLabels, isEyewearDepartment, isEyewearSpecKey } from './eyewearCatalog.js';
 
+export const EDIFICE_ECB_2300D_2AEF_ID = 'ba5d0d25-c993-47a9-ba8e-d59ff5bec8a3';
+
 const INTERNAL_CATALOG_KEYS = new Set([
   'additional_barcodes',
   '_additionalbarcodes',
