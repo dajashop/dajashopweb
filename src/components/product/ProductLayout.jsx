@@ -21,8 +21,8 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
 
   function showFunction(index) {
     flushSync(() => setActiveTab('functions'));
-    const rows = layout.current.querySelectorAll(`[data-function-index="${index}"]`);
-    const row = Array.from(rows).find(element => element.getClientRects().length > 0);
+    const selector = index == null ? '[data-functions-tab]' : `[data-function-index="${index}"]`;
+    const row = Array.from(layout.current.querySelectorAll(selector)).find(element => element.getClientRects().length > 0);
     if (!row) return;
     row.focus({ preventScroll: true });
     const { top, bottom } = row.getBoundingClientRect();
@@ -39,7 +39,7 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
         {children}
         <div className="mobile-trust"><ProductTrust /></div>
         <div className="mobile-only-tabs">{tabs}</div>
-        {hasSideFeatures ? <ProductFeatures product={product} /> : <ProductSpecs product={product} groups={casio?.groups} onShowFunction={showFunction} />}
+        {hasSideFeatures ? <ProductFeatures product={product} /> : <ProductSpecs product={product} groups={casio?.groups} onShowFunction={casio ? showFunction : undefined} />}
       </div>
       <div className="product__gallery-container">
         {gallery}

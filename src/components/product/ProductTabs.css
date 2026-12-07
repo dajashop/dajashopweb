@@ -32,6 +32,10 @@
 .tab-btn:last-child {
   border-right: none;
 }
+
+.tab-btn[data-functions-tab] {
+  scroll-margin-top: calc(var(--header-sticky-offset, 112px) + 12px);
+}
 .tab-btn:hover {
   background: rgba(0, 0, 0, 0.02);
   color: #333;

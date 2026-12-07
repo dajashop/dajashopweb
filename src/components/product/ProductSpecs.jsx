@@ -1,8 +1,10 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
 import React from 'react';
-import { Clock3, Glasses, Info, Palette, Ruler, Settings2, ShieldCheck, Watch } from 'lucide-react';
+import { ArrowRight, Clock3, Glasses, Info, Palette, Ruler, Settings2, ShieldCheck, Watch } from 'lucide-react';
 import { productSpecGroups } from '../../utils/productSpecGroups.js';
 import './ProductSpecs.css';
+
+const FUNCTION_PREVIEW_LIMIT = 6;
 
 const groupIcons = {
   general: Info, mechanism: Settings2, design: Palette, case: ShieldCheck,
@@ -25,23 +27,33 @@ export default function ProductSpecs({ product, embedded = false, groups = produ
           <div className="product-specifications__column" key={columnIndex}>
             {column.map(({ group, index }) => {
               const Icon = groupIcons[group.id] || Info;
+              const isFunctionPreview = group.id === 'functions' && Boolean(onShowFunction);
+              const entries = isFunctionPreview ? group.entries.slice(0, FUNCTION_PREVIEW_LIMIT) : group.entries;
               return (
                 <section key={group.id} className="product-specifications__group" style={{ order: index }}>
                   <h3 className="product-specifications__title"><Icon size={18} strokeWidth={1.6} aria-hidden="true" />{translateText(group.title)}</h3>
                   <dl className="product-specifications__list">
-                    {group.entries.map(({ key, label, value, note, functionIndex }) => <div className="product-specifications__row" key={key}>
-                      <dt>{translateText(label)}</dt>
+                    {entries.map(({ key, label, value, note, functionIndex }) => <div className="product-specifications__row" key={key}>
+                      <dt>
+                        {translateText(label)}
+                        {isFunctionPreview && value !== 'Da' && <small className="product-specifications__note">{translateText(value)}</small>}
+                      </dt>
                       <dd>
                         {functionIndex != null && onShowFunction ? (
-                          <button type="button" className="product-specifications__function" onClick={() => onShowFunction(functionIndex)}>
-                            {translateText(value)}
-                            <span className="sr-only"> — {translateText('Pogledaj više o funkciji {name}', { name: translateText(label) })}</span>
+                          <button type="button" className="product-specifications__function" onClick={() => onShowFunction(functionIndex)}
+                            aria-label={translateText('Pogledaj više o funkciji {name}', { name: translateText(label) })}>
+                            {translateText('Pogledaj više')} <ArrowRight size={14} aria-hidden="true" />
                           </button>
                         ) : translateText(value)}
                         {note && <small className="product-specifications__note">{translateText(note)}</small>}
                       </dd>
                     </div>)}
                   </dl>
+                  {entries.length < group.entries.length && (
+                    <button type="button" className="product-specifications__function product-specifications__all-functions" onClick={() => onShowFunction()}>
+                      {translateText('Pogledaj sve')} <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                  )}
                 </section>
               );
             })}

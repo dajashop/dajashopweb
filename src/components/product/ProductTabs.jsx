@@ -28,7 +28,7 @@ export default function ProductTabs({ product, hideSpecs, reviews, functions, se
         >{translateText("Opis")}</button>
 
         {hasFunctions && (
-          <button type="button" aria-pressed={activeTab === 'functions'}
+          <button type="button" data-functions-tab aria-pressed={activeTab === 'functions'}
             className={`tab-btn ${activeTab === 'functions' ? 'active' : ''}`}
             onClick={() => setActiveTab('functions')}
           >{translateText("Funkcije")}</button>
