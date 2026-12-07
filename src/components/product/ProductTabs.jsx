@@ -9,7 +9,7 @@ import ProductFeatures from './ProductFeatures.jsx';
 import { commerceSeoConfig } from '../../config/seo.js';
 
 
-export default function ProductTabs({ product, hideSpecs, reviews, functions, selectedTab, setActiveTab }) {
+export default function ProductTabs({ product, hideSpecs, reviews, functions, selectedTab, setActiveTab, onShowFunctions }) {
   const { t: translateText, money, language } = useStorefront();
 
   const hasFunctions = Boolean(functions?.length);
@@ -30,7 +30,7 @@ export default function ProductTabs({ product, hideSpecs, reviews, functions, se
         {hasFunctions && (
           <button type="button" data-functions-tab aria-pressed={activeTab === 'functions'}
             className={`tab-btn ${activeTab === 'functions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('functions')}
+            onClick={onShowFunctions}
           >{translateText("Funkcije")}</button>
         )}
 

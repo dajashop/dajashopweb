@@ -17,16 +17,30 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
   const casio = casioWatchDetails(product);
   const hasSideFeatures = !casio && visibleProductFeatures(product.features).length > 0;
   const tabs = <ProductTabs product={product} hideSpecs={!hasSideFeatures} reviews={reviews} functions={casio?.functions}
-    selectedTab={selectedTab} setActiveTab={setActiveTab} />;
+    selectedTab={selectedTab} setActiveTab={setActiveTab} onShowFunctions={() => showFunction()} />;
 
   function showFunction(index) {
     flushSync(() => setActiveTab('functions'));
-    const selector = index == null ? '[data-functions-tab]' : `[data-function-index="${index}"]`;
-    const row = Array.from(layout.current.querySelectorAll(selector)).find(element => element.getClientRects().length > 0);
-    if (!row) return;
-    row.focus({ preventScroll: true });
+    const tab = Array.from(layout.current.querySelectorAll('[data-functions-tab]')).find(element => element.getClientRects().length > 0);
+    const panel = tab?.closest('.product-tabs-container');
+    const first = panel?.querySelector('[data-function-index="0"]');
+    if (!first) return;
+    const selected = index == null ? null : panel.querySelector(`[data-function-index="${index}"]`);
+    (selected || tab).focus({ preventScroll: true });
+
+    const viewportHeight = document.documentElement.clientHeight;
+    const headerBottom = document.querySelector('[data-site-header]')?.getBoundingClientRect().bottom || 0;
+    const firstTop = first.getBoundingClientRect().top;
+    const tabSpace = firstTop - tab.getBoundingClientRect().top;
+    const listStart = Math.max(viewportHeight * 0.2, headerBottom + tabSpace + 8);
+    let scrollBy = firstTop - listStart;
+    if (selected) {
+      const { top, height } = selected.getBoundingClientRect();
+      // Early entries use the list start. Deeper entries scroll further to the screen center.
+      scrollBy = Math.max(scrollBy, top + height / 2 - viewportHeight / 2);
+    }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center', inline: 'nearest' });
+    window.scrollTo({ top: window.scrollY + scrollBy, behavior: reduceMotion ? 'instant' : 'smooth' });
   }
 
   return (
