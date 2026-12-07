@@ -8,25 +8,32 @@ import { visibleProductFeatures } from '../../utils/catalogPresentation.js';
 import { casioWatchDetails } from '../../utils/casioWatchDetails.js';
 import '../../pages/Product.css';
 
-function highlightAfterScroll(row) {
+function highlightAfterScroll(list) {
   let timer;
   function stopWaiting() {
     window.clearTimeout(timer);
-    window.removeEventListener('scroll', schedule);
+    document.removeEventListener('scroll', schedule);
+    document.removeEventListener('scrollend', highlight);
+  }
+  function clearHighlight() {
+    stopWaiting();
+    delete list.dataset.functionHighlight;
+  }
+  function highlight() {
+    stopWaiting();
+    if (!list.isConnected) return;
+    list.dataset.functionHighlight = '';
+    timer = window.setTimeout(clearHighlight, 2000);
   }
   function schedule() {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      stopWaiting();
-      if (document.activeElement === row) row.dataset.functionHighlight = '';
-    }, 120);
+    timer = window.setTimeout(highlight, 180);
   }
-  window.addEventListener('scroll', schedule, { passive: true });
+  document.addEventListener('scroll', schedule, { passive: true });
+  document.addEventListener('scrollend', highlight);
+  // Also handle browsers without scrollend and links whose destination is already in place.
   schedule();
-  return () => {
-    stopWaiting();
-    delete row.dataset.functionHighlight;
-  };
+  return clearHighlight;
 }
 
 export default function ProductLayout({ product, gallery, reviews, children, loading = false }) {
@@ -39,20 +46,24 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
     clearHighlight.current = null;
   }, [productKey]);
   const selectedTab = selection && selection.productKey === productKey ? selection.tab : 'desc';
-  const setActiveTab = tab => setSelection({ productKey, tab });
+  const setActiveTab = tab => {
+    clearHighlight.current?.();
+    clearHighlight.current = null;
+    setSelection({ productKey, tab });
+  };
   const casio = casioWatchDetails(product);
   const hasSideFeatures = !casio && visibleProductFeatures(product.features).length > 0;
   const tabs = <ProductTabs product={product} hideSpecs={!hasSideFeatures} reviews={reviews} functions={casio?.functions}
     selectedTab={selectedTab} setActiveTab={setActiveTab} onShowFunctions={() => showFunction()} />;
 
   function showFunction(index) {
-    clearHighlight.current?.();
     flushSync(() => setActiveTab('functions'));
     const tab = Array.from(layout.current.querySelectorAll('[data-functions-tab]')).find(element => element.getClientRects().length > 0);
     const panel = tab?.closest('.product-tabs-container');
-    const first = panel?.querySelector('[data-function-index="0"]');
+    const list = panel?.querySelector('.features-list');
+    const first = list?.querySelector('[data-function-index="0"]');
     if (!first) return;
-    const selected = index == null ? null : panel.querySelector(`[data-function-index="${index}"]`);
+    const selected = index == null ? null : list.querySelector(`[data-function-index="${index}"]`);
     (selected || tab).focus({ preventScroll: true });
 
     const viewportHeight = document.documentElement.clientHeight;
@@ -67,8 +78,8 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
       scrollBy = Math.max(scrollBy, top + height / 2 - viewportHeight / 2);
     }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    clearHighlight.current = highlightAfterScroll(list);
     window.scrollTo({ top: window.scrollY + scrollBy, behavior: reduceMotion ? 'instant' : 'smooth' });
-    clearHighlight.current = selected ? highlightAfterScroll(selected) : null;
   }
 
   return (
