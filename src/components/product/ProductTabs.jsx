@@ -1,18 +1,20 @@
 import { useStorefront } from '../../localization/StorefrontContext.jsx';
-import React, { useState } from 'react';
+import React from 'react';
 import { Truck, ShieldCheck, Package, RotateCcw } from 'lucide-react';
 import './ProductTabs.css';
 import { descriptionHtml } from '../description.js';
 import '../rich-description.css';
 import ProductSpecs from './ProductSpecs.jsx';
+import ProductFeatures from './ProductFeatures.jsx';
 import { commerceSeoConfig } from '../../config/seo.js';
 
 
-export default function ProductTabs({ product, hideSpecs = false, reviews }) {
+export default function ProductTabs({ product, hideSpecs, reviews, functions, selectedTab, setActiveTab }) {
   const { t: translateText, money, language } = useStorefront();
 
-  const [selectedTab, setActiveTab] = useState('desc');
-  const activeTab = hideSpecs && selectedTab === 'specs' ? 'desc' : selectedTab;
+  const hasFunctions = Boolean(functions?.length);
+  const unavailable = (selectedTab === 'specs' && hideSpecs) || (selectedTab === 'functions' && !hasFunctions);
+  const activeTab = unavailable ? 'desc' : selectedTab;
   const translatedDescription = product.attributes?._translations?.[language]?.description;
   const description = typeof translatedDescription === 'string' && translatedDescription.trim() ? translatedDescription : product.description;
   const isDanielKlein = String(product.brand || product.brand_name || '').trim().toLowerCase() === 'daniel klein';
@@ -24,6 +26,13 @@ export default function ProductTabs({ product, hideSpecs = false, reviews }) {
           className={`tab-btn ${activeTab === 'desc' ? 'active' : ''}`}
           onClick={() => setActiveTab('desc')}
         >{translateText("Opis")}</button>
+
+        {hasFunctions && (
+          <button type="button" aria-pressed={activeTab === 'functions'}
+            className={`tab-btn ${activeTab === 'functions' ? 'active' : ''}`}
+            onClick={() => setActiveTab('functions')}
+          >{translateText("Funkcije")}</button>
+        )}
 
         {!hideSpecs && (
           <button
@@ -59,6 +68,8 @@ export default function ProductTabs({ product, hideSpecs = false, reviews }) {
             )}
           </div>
         )}
+
+        {activeTab === 'functions' && <ProductFeatures features={functions} embedded />}
 
         {/* SPECIFIKACIJE */}
         {!hideSpecs && (

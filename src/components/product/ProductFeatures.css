@@ -136,41 +136,45 @@
   }
 }
 
-.product-features--technologies {
-  padding: 14px 8px;
+.product-features--embedded {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
 }
 
-.product-features--technologies .features-heading {
-  margin-bottom: 10px;
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.product-features--technologies .features-list {
+.product-features--embedded .features-list {
   gap: 7px;
 }
 
-.product-features--technologies .feature-row {
+.product-features--embedded .feature-row {
   margin: 0;
   padding: 0;
   border-bottom: 0;
   background: transparent;
+  scroll-margin-top: calc(var(--header-sticky-offset, 112px) + 12px);
 }
 
-.product-features--technologies .feature-title {
+.product-features--embedded .feature-row:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.product-features--embedded .feature-title {
   font-size: 1.0625rem;
   line-height: 1.25;
   margin-bottom: 1px;
 }
 
-.product-features--technologies .feature-title::before {
+.product-features--embedded .feature-title::before {
   width: 4px;
   height: 4px;
   margin-right: 6px;
   transform: translateY(-3px);
 }
 
-.product-features--technologies .feature-subtitle {
+.product-features--embedded .feature-subtitle {
   padding-left: 10px;
   font-size: 0.8125rem;
   line-height: 1.45;
