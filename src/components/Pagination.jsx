@@ -43,6 +43,7 @@ export default function Pagination({ page, total, perPage, onChange, getPageUrl 
       'aria-label': label,
       title: label,
     };
+    if (current) return <span {...props}>{translateText(content)}</span>;
     if (disabled) return <button {...props} type="button" disabled>{translateText(content)}</button>;
     return getPageUrl
       ? <Link {...props} to={getPageUrl(target)} rel={rel}>{translateText(content)}</Link>
