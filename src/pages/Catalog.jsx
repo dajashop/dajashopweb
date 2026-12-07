@@ -39,9 +39,10 @@ const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLa
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Najnovije' },
   { value: 'popular', label: 'Popularnost' },
-  { value: 'price-desc', label: 'Cena ↓' },
-  { value: 'price-asc', label: 'Cena ↑' },
-  { value: 'name', label: 'Naziv A-Z' },
+  { value: 'price-asc', label: 'Cena od najniže' },
+  { value: 'price-desc', label: 'Cena od najviše' },
+  { value: 'name', label: 'Naziv A–Z' },
+  { value: 'name-desc', label: 'Naziv Z–A' },
 ];
 
 const TITLES = {

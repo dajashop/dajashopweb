@@ -29,7 +29,11 @@ export function legacyListing(rawItems, route, savedConfiguration) {
       return (Date.parse(bDate) || 0) - (Date.parse(aDate) || 0)
         || (a.publishedAt && b.publishedAt ? bDate.localeCompare(aDate) || b.id.localeCompare(a.id) : 0);
     }
-    return sort === 'price-asc' ? a.price-b.price : sort === 'price-desc' ? b.price-a.price : sort === 'name' ? collator.compare(a.name,b.name) : 0;
+    if (sort === 'price-asc') return a.price - b.price;
+    if (sort === 'price-desc') return b.price - a.price;
+    if (sort === 'name') return collator.compare(a.name, b.name);
+    if (sort === 'name-desc') return collator.compare(b.name, a.name);
+    return 0;
   });
   const facets = Object.fromEntries(filterLeaves(configuration).map(node => {
     const candidates = filterConfiguredProducts(products,params,configuration,{fixedGender,ignoreId:node.id});

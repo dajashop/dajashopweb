@@ -20,8 +20,8 @@ import './SearchResults.css';
 
 const sortOptions = [
   { value: 'relevance', label: 'Relevantnost' },
-  { value: 'price_desc', label: 'Cena ↓' },
-  { value: 'price_asc', label: 'Cena ↑' },
+  { value: 'price_asc', label: 'Cena od najniže' },
+  { value: 'price_desc', label: 'Cena od najviše' },
 ];
 
 export default function SearchResults() {
