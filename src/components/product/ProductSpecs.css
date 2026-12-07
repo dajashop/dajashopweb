@@ -121,6 +121,15 @@
 
 @media (min-width: 1280px) {
   .product-specifications__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-watch-specs] > [data-spec-group="general"] { grid-area: 1 / 1; }
+  [data-watch-specs] > [data-spec-group="functions"] { grid-area: 1 / 2; }
+  /* Stack measured cards in one grid row. The tallest column sets the grid height. */
+  [data-watch-specs][data-balanced] > [data-spec-group] {
+    grid-row: 1;
+    grid-column: var(--spec-column);
+    margin-block-start: var(--spec-top);
+  }
+  [data-watch-specs] > :only-child:not([data-spec-group="functions"]) { grid-column: 1 / -1; }
   .product-specifications__column {
     display: flex;
     flex-direction: column;
