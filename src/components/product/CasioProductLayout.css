@@ -1,0 +1,107 @@
+.product-layout.casio-product {
+  --casio-ink: var(--color-text, #18191b);
+  --casio-muted: #52575e;
+  --casio-line: #dce0e4;
+  grid-template-areas: "gallery" "purchase" "details" "tabs";
+}
+.casio-product__gallery { grid-area: gallery; }
+.product__info.casio-product__purchase { grid-area: purchase; position: static; }
+.casio-product__purchase .product-trust { margin: 18px 0 0; }
+.casio-product__tabs { grid-area: tabs; min-width: 0; }
+.casio-product__tabs .product-tabs-container { margin: 0; }
+.casio-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 18px 0 0;
+}
+.casio-highlights li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 37px;
+  padding: 6px 11px;
+  border: 1px solid var(--casio-line);
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: .84rem;
+  color: var(--casio-ink);
+}
+.casio-highlights svg { flex-shrink: 0; }
+.casio-jump {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  min-height: 42px;
+  font-size: .9rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: var(--casio-ink);
+}
+.casio-characteristics {
+  grid-area: details;
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  align-items: start;
+  scroll-margin-top: calc(var(--header-sticky-offset, 96px) + 16px);
+}
+.casio-characteristics section { min-width: 0; }
+.casio-characteristics h2 { margin: 0 0 18px; font-size: clamp(1.35rem, 2vw, 1.8rem); line-height: 1.15; letter-spacing: -.035em; }
+.casio-functions { color: var(--casio-ink); }
+.casio-functions summary, .casio-specs summary { cursor: pointer; list-style: none; }
+.casio-characteristics summary::-webkit-details-marker { display: none; }
+.casio-function-group { border-top: 1px solid var(--casio-line); }
+.casio-function-group:last-child { border-bottom: 1px solid var(--casio-line); }
+.casio-function-group > summary {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 4px;
+}
+.casio-function-group > summary h3 { margin: 0; flex: 1; font-size: 1rem; font-weight: 650; }
+.casio-function-group[open] > summary .casio-chevron, .casio-specs details[open] summary svg { transform: rotate(180deg); }
+.casio-function-group ul { margin: 0; padding: 0 18px 20px 39px; list-style: none; }
+.casio-function-group li + li { margin-top: 15px; }
+.casio-function-group strong, .casio-function-flag { font-size: .92rem; }
+.casio-function-flag { display: flex; align-items: center; gap: 7px; }
+.casio-function-group p, .casio-specs details p { margin: 4px 0 0; font-size: .9rem; line-height: 1.55; color: var(--casio-muted); }
+.casio-spec-group + .casio-spec-group { margin-top: 22px; }
+.casio-spec-group h3 { padding: 8px 12px; margin: 0; font-size: .91rem; background: #f2f4f5; border-radius: 4px; }
+.casio-spec-group dl { margin: 0; }
+.casio-spec-group dl > div {
+  display: grid;
+  grid-template-columns: minmax(0,.95fr) minmax(0,1.25fr);
+  gap: 14px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--casio-line);
+  font-size: .87rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.casio-spec-group dt { color: var(--casio-muted); }
+.casio-spec-group dd { margin: 0; text-align: right; font-weight: 600; }
+.casio-spec-group summary svg { display: inline; vertical-align: middle; }
+.casio-spec-group details p { font-weight: 400; }
+.casio-switch { display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: #f0f2f4; }
+.casio-switch button { flex: 1; min-height: 42px; border: 0; border-radius: 6px; background: transparent; color: var(--casio-muted); font: inherit; font-weight: 600; cursor: pointer; }
+.casio-switch button[aria-pressed="true"] { background: #fff; color: var(--casio-ink); box-shadow: 0 1px 3px #15192120; }
+.casio-product :is(.casio-jump, summary, .casio-switch button):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (max-width: 767px) {
+  .casio-characteristics section[data-active="false"] { display: none; }
+}
+@media (min-width: 768px) {
+  .casio-switch { display: none; }
+  .casio-characteristics { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: clamp(28px, 4vw, 68px); border-top: 1px solid var(--casio-line); padding-top: 28px; }
+  .casio-characteristics section:only-of-type { grid-column: 1 / -1; }
+}
+@media (min-width: 1024px) {
+  .product-layout.casio-product { grid-template-areas: "gallery purchase" "details details" "tabs tabs"; }
+  .casio-product__gallery .product__main-view { aspect-ratio: auto; height: clamp(380px, 34vw, 580px); }
+}
