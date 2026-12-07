@@ -8,8 +8,8 @@ const ProductFeatures = ({ product, features = visibleProductFeatures(product?.f
 
   if (!features.length) return null;
   return (
-    <div className={embedded ? "product-features product-features--embedded" : "product-features"}>
-      <h2 className="features-heading">{translateText(embedded ? "Funkcije" : "Napredne Funkcije")}</h2>
+    <div className={embedded ? "product-features--embedded" : "product-features"}>
+      {!embedded && <h2 className="features-heading">{translateText("Napredne Funkcije")}</h2>}
 
       <div className="features-list">
         {features.map((feature, index) => (
