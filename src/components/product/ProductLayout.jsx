@@ -58,9 +58,9 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
   const casio = casioWatchDetails(product);
   const hasSideFeatures = !casio && visibleProductFeatures(product.features).length > 0;
   const tabs = <ProductTabs product={product} hideSpecs={!hasSideFeatures} reviews={reviews} functions={casio?.functions}
-    selectedTab={selectedTab} setActiveTab={setActiveTab} onShowFunctions={() => showFunction()} />;
+    selectedTab={selectedTab} setActiveTab={setActiveTab} onShowFunctions={() => showFunction(undefined, { highlight: false })} />;
 
-  function showFunction(index) {
+  function showFunction(index, { highlight = true } = {}) {
     flushSync(() => setActiveTab('functions'));
     const tab = Array.from(layout.current.querySelectorAll('[data-functions-tab]')).find(element => element.getClientRects().length > 0);
     const panel = tab?.closest('.product-tabs-container');
@@ -85,7 +85,7 @@ export default function ProductLayout({ product, gallery, reviews, children, loa
     const scrollRoot = document.scrollingElement || document.documentElement;
     const maxTop = scrollRoot.scrollHeight - scrollRoot.clientHeight;
     const targetTop = Math.max(0, Math.min(maxTop, window.scrollY + scrollBy));
-    clearHighlight.current = highlightOnApproach(list, targetTop);
+    if (highlight) clearHighlight.current = highlightOnApproach(list, targetTop);
     window.scrollTo({ top: targetTop, behavior: reduceMotion ? 'instant' : 'smooth' });
   }
 
